@@ -115,23 +115,7 @@ jobs:
           if ! git show-ref --verify --quiet refs/tags/3.50.0; then
             git tag 3.50.0 HEAD
           fi
-          TARGETS_FILE="packages/flutter_tools/lib/src/isolated/native_assets/targets.dart"
-          if grep -q 'targetOS: OS.linux,' "$TARGETS_FILE"; then
-            python3 -c '
-from pathlib import Path
-p = Path("packages/flutter_tools/lib/src/isolated/native_assets/targets.dart")
-s = p.read_text()
-old = """        // TODO(ohos): Revert to OS.ohos once hosted package:code_assets
-        // recognizes OHOS.
-        targetOS: OS.linux,"""
-new = """        // Patched for OHOS native hooks (code_assets recognizes OS.ohos).
-        targetOS: OS.ohos,"""
-assert old in s, "OhosAssetTarget targetOS shim not found"
-p.write_text(s.replace(old, new, 1))
-'
-            rm -f bin/cache/flutter_tools.stamp
-            echo "Patched OhosAssetTarget targetOS -> OS.ohos"
-          fi
+          python3 "$GITHUB_WORKSPACE/.github/patch_flutter_ohos.py" "$FLUTTER_OHOS_DIR"
           echo "$FLUTTER_OHOS_DIR/bin" >> "$GITHUB_PATH"
           echo "FLUTTER_ROOT=$FLUTTER_OHOS_DIR" >> "$GITHUB_ENV"
         timeout-minutes: 20
