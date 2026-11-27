@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/app_manager.dart';
 import 'package:fl_clash/models/common.dart';
+import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -52,23 +55,89 @@ class HomePage extends ConsumerWidget {
   }
 }
 
-class _HomeShell extends ConsumerWidget {
+class _HomeShell extends ConsumerStatefulWidget {
   const _HomeShell({required this.child});
 
   final Widget child;
 
-  void _handleToPage(PageLabel pageLabel, WidgetRef ref) {
+  @override
+  ConsumerState<_HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<_HomeShell> {
+  static const double _fallbackDockedBarHeight = 56;
+  double _nativeBarInset = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _nativeBarInset = nativeNavigation.barInset;
+    nativeNavigation.attach(
+      onTabSelected: _handleToPage,
+      onBarMetrics: (inset) {
+        if (!mounted || (inset - _nativeBarInset).abs() < 0.5) {
+          return;
+        }
+        setState(() => _nativeBarInset = inset);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    nativeNavigation.detach();
+    unawaited(nativeNavigation.hide());
+    super.dispose();
+  }
+
+  void _handleToPage(PageLabel pageLabel) {
     ref.read(currentPageLabelProvider.notifier).toPage(pageLabel);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(navigationStateProvider);
     final isMobile = state.viewMode == ViewMode.mobile;
     final navigationItems = state.navigationItems;
     final floating = ref.watch(
       appSettingProvider.select((state) => state.floatingNavigationBar),
     );
+    if (nativeNavigation.isActive) {
+      final glassMode = ref.watch(
+        themeSettingProvider.select((state) => state.liquidGlass),
+      );
+      final colorScheme = context.colorScheme;
+      final fallbackInset = floating
+          ? NavigationDock.insetOf(context)
+          : _fallbackDockedBarHeight + MediaQuery.paddingOf(context).bottom;
+      final barInset = _nativeBarInset > 0 ? _nativeBarInset : fallbackInset;
+      final dockedOpaque =
+          isMobile && !floating && glassMode == LiquidGlassMode.none;
+      return Surface(
+        color: SurfaceLevel.page.colorOf(colorScheme),
+        child: Column(
+          children: [
+            _NativeNavigationSync(
+              isMobile: isMobile,
+              floating: floating,
+              glassMode: glassMode,
+              currentIndex: state.currentIndex,
+              navigationItems: navigationItems,
+            ),
+            Expanded(
+              child: FocusTraversalGroup(
+                policy: PageTraversalPolicy(),
+                child: BottomInsetScope(
+                  inset: isMobile && !dockedOpaque ? barInset : 0,
+                  child: _BodyPadding(isMobile: isMobile, child: widget.child),
+                ),
+              ),
+            ),
+            if (dockedOpaque) SizedBox(height: barInset),
+          ],
+        ),
+      );
+    }
     return Surface(
       color: SurfaceLevel.page.colorOf(context.colorScheme),
       child: Column(
@@ -83,7 +152,10 @@ class _HomeShell extends ConsumerWidget {
                       inset: isMobile && floating
                           ? NavigationDock.insetOf(context)
                           : 0,
-                      child: _BodyPadding(isMobile: isMobile, child: child),
+                      child: _BodyPadding(
+                        isMobile: isMobile,
+                        child: widget.child,
+                      ),
                     ),
                   ),
                 ),
@@ -105,7 +177,7 @@ class _HomeShell extends ConsumerWidget {
                           ],
                           selectedIndex: state.currentIndex,
                           onSelected: (index) {
-                            _handleToPage(navigationItems[index].label, ref);
+                            _handleToPage(navigationItems[index].label);
                           },
                         ),
                       ),
@@ -131,7 +203,7 @@ class _HomeShell extends ConsumerWidget {
                 ],
                 selectedIndex: state.currentIndex,
                 onDestinationSelected: (index) {
-                  _handleToPage(navigationItems[index].label, ref);
+                  _handleToPage(navigationItems[index].label);
                 },
               ),
             ),
@@ -139,6 +211,59 @@ class _HomeShell extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+class _NativeNavigationSync extends ConsumerWidget {
+  const _NativeNavigationSync({
+    required this.isMobile,
+    required this.floating,
+    required this.glassMode,
+    required this.currentIndex,
+    required this.navigationItems,
+  });
+
+  final bool isMobile;
+  final bool floating;
+  final LiquidGlassMode glassMode;
+  final int currentIndex;
+  final List<NavigationItem> navigationItems;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pureBlack = ref.watch(
+      themeSettingProvider.select((state) => state.pureBlack),
+    );
+    final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final colorScheme = context.colorScheme;
+    final visible =
+        isMobile &&
+        isCurrentRoute &&
+        !keyboardOpen &&
+        navigationItems.isNotEmpty;
+    final navState = NativeNavState(
+      visible: visible,
+      floating: floating,
+      glassMode: glassMode,
+      currentIndex: currentIndex,
+      items: [
+        for (final item in navigationItems)
+          NativeNavItem(id: item.label.name, label: item.label.label),
+      ],
+      isDark: colorScheme.brightness == Brightness.dark,
+      pureBlack: pureBlack,
+      primaryColor: colorScheme.primary,
+      surfaceColor: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
+      unselectedColor: colorScheme.onSurfaceVariant,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) {
+        return;
+      }
+      unawaited(nativeNavigation.syncState(navState));
+    });
+    return const SizedBox.shrink();
   }
 }
 

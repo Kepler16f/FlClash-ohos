@@ -9,6 +9,7 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/hotkey_manager.dart';
 import 'package:fl_clash/manager/manager.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -179,11 +180,13 @@ class ApplicationState extends ConsumerState<Application> {
           textScale: textScale.enable ? textScale.scale : null,
           minTextScale: minTextScale,
           maxTextScale: maxTextScale,
-          liquidGlass: switch (themeProps.liquidGlass) {
-            LiquidGlassMode.none => null,
-            LiquidGlassMode.ultra => LiquidGlassQuality.ultra,
-            LiquidGlassMode.standard => LiquidGlassQuality.standard,
-          },
+          liquidGlass: nativeNavigation.isActive
+              ? null
+              : switch (themeProps.liquidGlass) {
+                  LiquidGlassMode.none => null,
+                  LiquidGlassMode.ultra => LiquidGlassQuality.ultra,
+                  LiquidGlassMode.standard => LiquidGlassQuality.standard,
+                },
           emojiFont: (family: FontFamily.twEmoji.value, pattern: emojiPattern),
           stackedBanners: !ref.watch(isMobileViewProvider),
           bannerTopInset: ref.watch(overlayTopOffsetProvider),

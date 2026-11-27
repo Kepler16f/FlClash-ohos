@@ -5,6 +5,7 @@ import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/system_fonts.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
@@ -287,6 +288,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(readTheme().liquidGlass, LiquidGlassMode.none);
     });
+
+    testWidgets(
+      'shows native immersive light label when native bar is active',
+      (tester) async {
+        nativeNavigation.resetForTesting(_StubNativeNavigationHost());
+        addTearDown(() => nativeNavigation.resetForTesting(null));
+
+        await pumpThemeView(tester);
+        final group = find.ancestor(
+          of: find.text('Immersive Light').first,
+          matching: find.byType(PreviewChoiceGroup<LiquidGlassMode>),
+        );
+        expect(group, findsOneWidget);
+        expect(find.text('Liquid Glass'), findsNothing);
+
+        final ultra = find
+            .descendant(of: group, matching: find.text('Ultra'))
+            .last;
+        await tester.tap(ultra);
+        await tester.pumpAndSettle();
+        expect(readTheme().liquidGlass, LiquidGlassMode.ultra);
+      },
+    );
   });
 
   group('pure black', () {
@@ -620,4 +644,18 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
     });
   });
+}
+
+class _StubNativeNavigationHost implements NativeNavigationHost {
+  @override
+  void clearHandler() {}
+
+  @override
+  void setHandler({
+    required void Function(PageLabel label) onTabSelected,
+    required void Function(double inset) onBarMetrics,
+  }) {}
+
+  @override
+  Future<void> syncState(String payload) async {}
 }

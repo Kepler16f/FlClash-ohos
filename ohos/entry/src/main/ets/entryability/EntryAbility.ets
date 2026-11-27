@@ -18,6 +18,7 @@ import AbilityConstant from '@ohos.app.ability.AbilityConstant'
 import AppPlugin from '../plugins/AppPlugin'
 import WifiSsidPlugin from '../plugins/WifiSsidPlugin'
 import LinkPlugin from '../plugins/LinkPlugin'
+import NavigationPlugin from '../plugins/NavigationPlugin'
 import NotificationManager from '../managers/NotificationManager'
 
 interface Connection {
@@ -80,6 +81,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new ServicePlugin(this))
     flutterEngine.getPlugins()?.add(new WifiSsidPlugin())
     flutterEngine.getPlugins()?.add(this.linkPlugin)
+    flutterEngine.getPlugins()?.add(new NavigationPlugin())
     GeneratedPluginRegistrant.registerWith(flutterEngine)
   }
 

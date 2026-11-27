@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -720,7 +721,9 @@ class _LiquidGlassItem extends ConsumerWidget {
     );
     return PreviewChoiceGroup<LiquidGlassMode>(
       info: Info(
-        label: appLocalizations.liquidGlass,
+        label: nativeNavigation.isActive
+            ? appLocalizations.immersiveLight
+            : appLocalizations.liquidGlass,
         glyph: AppGlyphs.liquidGlass,
       ),
       value: mode,
@@ -886,9 +889,9 @@ class _TextScaleFactorItemState extends ConsumerState<_TextScaleFactorItem> {
     final textScale = ref.watch(
       themeSettingProvider.select((state) => state.textScale),
     );
-    final systemScale = systemTextScaleOf(
-      context,
-    ).clamp(minTextScale, maxTextScale).toDouble();
+    final systemScale = systemTextScaleOf(context)
+        .clamp(minTextScale, maxTextScale)
+        .toDouble();
     final scale = _draft ?? (textScale.enable ? textScale.scale : systemScale);
     final percent = '${(scale * 100).round()}%';
     final level = context.raisedSurfaceLevel;
@@ -924,9 +927,8 @@ class _TextScaleFactorItemState extends ConsumerState<_TextScaleFactorItem> {
                     _update((state) => state.copyWith(enable: value)),
               ),
               Container(
-                padding: EdgeInsets.all(
-                  context.listInsets.leading,
-                ).copyWith(bottom: infoSectionContentGap),
+                padding: EdgeInsets.all(context.listInsets.leading)
+                    .copyWith(bottom: infoSectionContentGap),
                 decoration: ShapeDecoration(
                   color: level.colorOf(colorScheme),
                   shape: AppShape.lg,
