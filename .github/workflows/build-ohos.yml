@@ -5,7 +5,12 @@ on:
     branches:
       - 'v*-ohos'
       - 'main'
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -174,8 +179,11 @@ jobs:
           mkdir -p dist
           HAP_NAME="FlClash-${VERSION}-ohos-arm64-unsigned.hap"
           cp "$HAP" "dist/$HAP_NAME"
+          (cd dist && sha256sum "$HAP_NAME" > SHA256SUMS)
+          TAG="${GITHUB_REF_NAME}"
+          sed -e "s|TAG|${TAG}|g" -e "s|VERSION|${VERSION}|g" .github/release_template.md > dist/release.md
           echo "HAP_NAME=$HAP_NAME" >> "$GITHUB_ENV"
-          ls -lh "dist/$HAP_NAME"
+          ls -lh dist/
         timeout-minutes: 50
 
       - name: Upload HAP artifact
@@ -186,3 +194,14 @@ jobs:
           archive: false
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ env.HAP_NAME }}
+            dist/SHA256SUMS
+          body_path: dist/release.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
