@@ -8,4 +8,5 @@ export {
   stopTun,
   forceGC,
   updateDns,
+  resetNetwork,
 } from 'libcore.so'

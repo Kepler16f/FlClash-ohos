@@ -121,9 +121,9 @@ export struct NativeBottomBar {
       case 'dashboard':
         return $r('sys.symbol.square_grid_2x2')
       case 'proxies':
-        return $r('sys.symbol.globe')
+        return selected ? $r('sys.symbol.worldclock_fill') : $r('sys.symbol.worldclock')
       case 'requests':
-        return $r('sys.symbol.arrow_up_arrow_down')
+        return $r('sys.symbol.mobiledata')
       case 'profiles':
         return selected ? $r('sys.symbol.doc_plaintext_fill') : $r('sys.symbol.doc_plaintext')
       case 'tools':
