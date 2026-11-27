@@ -85,13 +85,12 @@ String cargoTargetDir(
   );
 }
 
-typedef StreamedCommand =
-    Future<void> Function(
-      String executable,
-      List<String> arguments, {
-      String? workingDirectory,
-      Map<String, String>? environment,
-    });
+typedef StreamedCommand = Future<void> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+});
 
 Future<void> runCommandStream(
   String executable,

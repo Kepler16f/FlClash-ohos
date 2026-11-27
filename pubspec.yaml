@@ -1,7 +1,7 @@
 name: fl_clash
-description: A multi-platform proxy client based on ClashMeta, simple and easy to use, open-source and ad-free.
+description: A HarmonyOS NEXT proxy client based on ClashMeta, simple and easy to use, open-source and ad-free.
 publish_to: 'none'
-version: 0.9.5+2026110401
+version: 0.9.5-ohos-2+2026112701
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'
@@ -196,12 +196,6 @@ flutter:
     - assets/images/avatar/
     - assets/images/services/
     - core/Clash.Meta/component/ca/ca-certificates.crt
-    - path: assets/images/tray/unix/
-      platforms: [ linux, macos ]
-    - path: assets/images/tray/macos/
-      platforms: [ macos ]
-    - path: assets/images/tray/windows/
-      platforms: [ windows ]
   fonts:
     - family: JetBrainsMono
       fonts:

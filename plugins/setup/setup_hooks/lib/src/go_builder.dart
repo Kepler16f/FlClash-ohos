@@ -31,15 +31,11 @@ class GoBuilder {
   final List<String> harnessInputs;
   final OpenHarmonyToolchain? openHarmonyToolchain;
 
-  static const _mainPackage = './cmd/core';
   static const _ohosPackage = './ohos';
   static const _ohosLibName = 'libclash.so';
 
   String get _corePath => p.join(rootDir, config.coreDir);
   String get _outputPath => p.join(rootDir, config.outputDir);
-
-  String _packageFor(Target target) =>
-      target.isLib ? _ohosPackage : _mainPackage;
 
   String _resolveCcOpenHarmony(Target target) {
     final toolchain = openHarmonyToolchain;
@@ -54,15 +50,10 @@ class GoBuilder {
   }
 
   Future<BuildExecution> build(Target target) async {
-    final outDir = target.isLib
-        ? p.join(_outputPath, target.platformDir, target.abi!)
-        : p.join(_outputPath, target.platformDir);
+    final outDir = p.join(_outputPath, target.platformDir, target.abi);
     ensureDir(outDir);
 
-    final fileName = target.isLib
-        ? _ohosLibName
-        : '${config.coreName}${target.executableExtension}';
-    final outFile = p.join(outDir, fileName);
+    final outFile = p.join(outDir, _ohosLibName);
 
     return cache.run(
       key: '${target.platformDir}-${target.goarch}-core',
@@ -73,12 +64,11 @@ class GoBuilder {
         final env = _buildEnvironment(target);
         _log.info('Building Go core: $target');
 
-        // A failed build must not destroy the previous artifacts.
         final stagingDir = Directory(
           p.join(outDir, '.staging-${target.goarch}-$pid'),
         );
         ensureDir(stagingDir.path);
-        final staged = p.join(stagingDir.path, fileName);
+        final staged = p.join(stagingDir.path, _ohosLibName);
         try {
           await runCommandStream(
             'go',
@@ -86,20 +76,16 @@ class GoBuilder {
             workingDirectory: _corePath,
             environment: env,
           );
-          final outputs = <String>[outFile];
-          if (target.isLib) {
-            outputs.addAll(
-              _installOpenHarmonyOutput(
-                abi: target.abi!,
-                platformDir: p.join(_outputPath, target.platformDir),
-                stagingDir: stagingDir.path,
-                libName: fileName,
-                outFile: outFile,
-              ),
-            );
-          } else {
-            replaceFile(staged, outFile);
-          }
+          final outputs = <String>[
+            outFile,
+            ..._installOpenHarmonyOutput(
+              abi: target.abi,
+              platformDir: p.join(_outputPath, target.platformDir),
+              stagingDir: stagingDir.path,
+              libName: _ohosLibName,
+              outFile: outFile,
+            ),
+          ];
 
           _log.info('Built: $outFile');
           return outputs;
@@ -112,21 +98,14 @@ class GoBuilder {
     );
   }
 
-  Map<String, String> _buildEnvironment(Target target) {
-    final env = <String, String>{'GOOS': target.goos, 'GOARCH': target.goarch};
-    if (target.isLib) {
-      env
-        ..['CGO_ENABLED'] = '1'
-        ..['CC'] = _resolveCcOpenHarmony(target)
-        ..['CFLAGS'] = '-O3 -Werror';
-    } else {
-      env['CGO_ENABLED'] = '0';
-    }
-    return env;
-  }
+  Map<String, String> _buildEnvironment(Target target) => <String, String>{
+    'GOOS': target.goos,
+    'GOARCH': target.goarch,
+    'CGO_ENABLED': '1',
+    'CC': _resolveCcOpenHarmony(target),
+    'CFLAGS': '-O3 -Werror',
+  };
 
-  // Package-level vars in mihomo copy constant.Version during init, so only the
-  // linker can set it for every reader.
   static const _versionSymbol = 'github.com/metacubex/mihomo/constant.Version';
 
   String _ldflags() => [
@@ -137,12 +116,12 @@ class GoBuilder {
 
   List<String> _buildArguments(Target target, {String? outFile}) => [
     'build',
-    if (target.isLib) '-buildmode=c-shared',
+    '-buildmode=c-shared',
     '-trimpath',
     '-ldflags=${_ldflags()}',
     '-tags=${config.tags}',
     if (outFile != null) ...['-o', outFile],
-    _packageFor(target),
+    _ohosPackage,
   ];
 
   Future<Fingerprint> _calculateFingerprint(Target target) async {
@@ -182,7 +161,7 @@ class GoBuilder {
     final goEnv = jsonDecode((goEnvResult.stdout as String).trim());
     builder.addValue('go_env', goEnv);
 
-    final inputs = _resolveGoInputs(target, env);
+    final inputs = _resolveGoInputs(env);
     final goWork = (goEnv as Map<String, dynamic>)['GOWORK'];
     if (goWork is String && goWork.isNotEmpty && goWork != 'off') {
       inputs.add(goWork);
@@ -195,19 +174,12 @@ class GoBuilder {
     return builder.finishWithInputs();
   }
 
-  Set<String> _resolveGoInputs(Target target, Map<String, String> environment) {
+  Set<String> _resolveGoInputs(Map<String, String> environment) {
     const template =
         r'''{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CgoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .CXXFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .MFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .HFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .FFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SwigFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SwigCXXFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .SysoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .EmbedFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}{{with .Module}}{{if .GoMod}}{{.GoMod}}{{"\n"}}{{end}}{{end}}''';
     final result = runCommand(
       'go',
-      [
-        'list',
-        '-deps',
-        '-tags=${config.tags}',
-        '-f',
-        template,
-        _packageFor(target),
-      ],
+      ['list', '-deps', '-tags=${config.tags}', '-f', template, _ohosPackage],
       workingDirectory: _corePath,
       environment: environment,
     );

@@ -3,7 +3,6 @@ name: Build HarmonyOS NEXT HAP
 on:
   push:
     branches:
-      - 'v*-ohos'
       - 'main'
     tags:
       - 'v*'
@@ -159,6 +158,7 @@ jobs:
           set +e
           flutter build hap --release --target-platform ohos-arm64 --no-codesign \
             --dart-define=APP_ENV=stable \
+            --dart-define=RELEASE_TAG="v${VERSION}" \
             --build-name="$VERSION" \
             --build-number="$BUILD_NUMBER" \
             -v
@@ -178,11 +178,13 @@ jobs:
 
           mkdir -p dist
           HAP_NAME="FlClash-${VERSION}-ohos-arm64-unsigned.hap"
+          CHECKSUMS_NAME="FlClash-${VERSION}-SHA256SUMS"
           cp "$HAP" "dist/$HAP_NAME"
-          (cd dist && sha256sum "$HAP_NAME" > SHA256SUMS)
+          (cd dist && sha256sum "$HAP_NAME" > SHA256SUMS && cp SHA256SUMS "$CHECKSUMS_NAME")
           TAG="${GITHUB_REF_NAME}"
           sed -e "s|TAG|${TAG}|g" -e "s|VERSION|${VERSION}|g" .github/release_template.md > dist/release.md
           echo "HAP_NAME=$HAP_NAME" >> "$GITHUB_ENV"
+          echo "CHECKSUMS_NAME=$CHECKSUMS_NAME" >> "$GITHUB_ENV"
           ls -lh dist/
         timeout-minutes: 50
 
@@ -201,6 +203,7 @@ jobs:
         with:
           files: |
             dist/${{ env.HAP_NAME }}
+            dist/${{ env.CHECKSUMS_NAME }}
             dist/SHA256SUMS
           body_path: dist/release.md
         env:

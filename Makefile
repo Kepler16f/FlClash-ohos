@@ -2,31 +2,17 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 ##> TEST=paths     test: files or directories to run instead of all of test/
-##> ARGS=...       test: flutter test arguments; package, run: extra tool arguments
+##> ARGS=...       test: flutter test arguments; run: extra tool arguments
 ##> FILES=paths    comment-density: files to measure instead of the uncommitted changes
-##> ARCH=a,b       package: arm64, armv7, amd64 or universal; another desktop arch only with DRY=1
-##> FORM=a,b       package: exe, zip, dmg, deb, rpm, appimage or apk
-##> DRY=1          package: print artifact names and steps, build nothing
-##> APP_ENV=name   package: dev, pre (default) or stable
-##> TAG=vX.Y.Z     package: release tag to name the build after
 ##> DEVICE=id      run: flutter device to run on
-##> KIND=name      release-plan: pre (default) or stable
 
 CARGO := env -u all_proxy -u ALL_PROXY CARGO_INCREMENTAL=0 cargo
-KIND ?= pre
-
-PACKAGE := dart tool/package.dart
-PACKAGE_FLAGS = $(if $(ARCH),--arch $(ARCH)) $(if $(FORM),--targets $(FORM)) \
-	$(if $(filter 1,$(DRY)),--dry-run) $(if $(APP_ENV),--env $(APP_ENV)) $(if $(TAG),--tag $(TAG)) $(ARGS)
 COMMENT_FILES = $(or $(FILES),$(shell git diff HEAD --name-only --diff-filter=d; git ls-files --others --exclude-standard))
 
 .PHONY: help setup submodules pub-get doctor hooks worktrees \
-	gen gen-watch l10n status-icons frb site \
-	fmt fmt-check analyze test coverage lint strip-check hooks-test comment-density plugins-check setup-hooks-test \
-	rust-check changelog-verify check \
-	core-check core-test \
-	package package-android package-windows package-macos package-linux package-dry manifest \
-	run release-plan clean clean-core
+	gen gen-watch l10n frb \
+	fmt fmt-check analyze test coverage lint hooks-test comment-density plugins-check setup-hooks-test \
+	rust-check core-check core-test build-ohos run clean clean-core
 
 help: ## List every target and variable
 	@awk 'BEGIN { FS = ":.*## " } \
@@ -45,7 +31,7 @@ submodules: ## Update git submodules (Clash.Meta core sources, prism_ui)
 pub-get: ## flutter pub get
 	flutter pub get
 
-doctor: ## Report missing toolchains: Flutter, Go, cargo, NDK, JDK, packaging tools
+doctor: ## Report missing toolchains
 	bash tool/doctor.sh
 
 hooks: ## Install the pre-commit, pre-push and commit-msg git hooks
@@ -65,21 +51,15 @@ gen-watch: ## Run build_runner in watch mode
 l10n: ## Regenerate lib/l10n from the ARB files
 	flutter gen-l10n
 
-status-icons: ## Regenerate the tray icons
-	dart run tool/generate_status_icons.dart
-
 frb: ## Regenerate the flutter_rust_bridge bindings of plugins/rust_api
 	cd plugins/rust_api && flutter_rust_bridge_codegen generate
-
-site: ## Build the website into build/site
-	bash tool/build_site.sh
 
 ##@ Check
 
 fmt: ## Format Dart sources in place
 	dart format lib test tool plugins
 
-fmt-check: ## Fail on unformatted Dart sources, as CI does
+fmt-check: ## Fail on unformatted Dart sources
 	dart format --output=none --set-exit-if-changed lib test tool plugins
 
 analyze: ## flutter analyze --no-fatal-infos
@@ -88,15 +68,12 @@ analyze: ## flutter analyze --no-fatal-infos
 test: ## Run tests through tool/test.dart; TEST=paths, ARGS=flutter test arguments
 	dart run tool/test.dart $(TEST) $(if $(ARGS),-- $(ARGS))
 
-coverage: ## Run every test with coverage and hold it to CI's 75% floor
+coverage: ## Run every test with coverage
 	dart run tool/test.dart -- --reporter expanded --coverage
 	dart run tool/check_coverage.dart coverage/lcov.info 75
 
 lint: ## Run the repository lint suite in test/lint
 	flutter test test/lint
-
-strip-check: ## Strip the rsFeature checks in a scratch copy and analyze what the rs line builds on
-	bash tool/strip_check.sh
 
 hooks-test: ## Test the git hook scripts in tool/hooks
 	bash tool/hooks/test.sh
@@ -106,69 +83,37 @@ comment-density: ## Hold uncommitted changes, or FILES=paths, to the comment cap
 	if [ -z "$$files" ]; then echo 'comment-density: nothing to measure'; \
 	else tool/hooks/comment_density.sh $$files; fi
 
-plugins-check: ## Analyze and test every plugin package, as CI does
+plugins-check: ## Analyze and test every plugin package
 	bash tool/check_plugins.sh
 
 setup-hooks-test: ## Test the setup_hooks package with dart test
 	cd plugins/setup/setup_hooks && dart test
 
-rust-check: ## Format check and test the Helper and rust_api crates, as CI does
-	$(CARGO) fmt --manifest-path services/helper/Cargo.toml -- --check
+rust-check: ## Format check and test the rust_api crate
 	$(CARGO) fmt --manifest-path plugins/rust_api/rust/Cargo.toml -- --check
-	$(CARGO) test --manifest-path services/helper/Cargo.toml
 	$(CARGO) test --manifest-path plugins/rust_api/rust/Cargo.toml
 
-changelog-verify: ## Check changelog.json and CHANGELOG.md against the commits
-	dart run tool/changelog.dart verify
+##@ Go core (OpenHarmony)
 
-check: hooks-test pub-get fmt-check analyze coverage ## Run CI's dart job: hooks, format, analyze, tests with coverage
-
-##@ Go core
-
-core-check: ## gofmt, go vet and the Android go vet of the core wrapper, as CI does
-	cd core && files="$$(gofmt -l ./*.go ./cmd ./mobile ./platform ./timezone ./tun)"; \
+core-check: ## gofmt and OpenHarmony go vet of the core wrapper
+	cd core && files="$$(gofmt -l ./*.go ./ohos ./platform ./timezone ./tun)"; \
 		test -z "$$files" || { echo "$$files" >&2; exit 1; }
-	cd core && CGO_ENABLED=0 go vet . ./cmd/...
-	cd core && CGO_ENABLED=0 GOOS=linux go vet ./platform
-	cd core && CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
-		go vet "-tags=$$(sed -n 's/^tags: *//p' ../build_config.yaml)" . ./mobile ./tun ./platform
+	cd core && CGO_ENABLED=1 GOOS=openharmony GOARCH=arm64 \
+		go vet "-tags=$$(sed -n 's/^tags: *//p' ../build_config.yaml)" . ./tun ./platform ./ohos
 
 core-test: ## go test the core wrapper without cgo
 	cd core && CGO_ENABLED=0 go test -count=1 .
 
-##@ Package
+##@ Build (HarmonyOS NEXT)
 
-package: ## Package this host into dist/; ARCH=, FORM=, DRY=1, APP_ENV=, TAG=
-	$(PACKAGE) $(PACKAGE_FLAGS)
-
-package-android: ## Package the Android APKs
-	$(PACKAGE) android $(PACKAGE_FLAGS)
-
-package-windows: ## Package Windows exe and zip (on Windows, elsewhere with DRY=1)
-	$(PACKAGE) windows $(PACKAGE_FLAGS)
-
-package-macos: ## Package the macOS dmg (on macOS, elsewhere with DRY=1)
-	$(PACKAGE) macos $(PACKAGE_FLAGS)
-
-package-linux: ## Package Linux deb, rpm and AppImage (on Linux, elsewhere with DRY=1)
-	$(PACKAGE) linux $(PACKAGE_FLAGS)
-
-package-dry: ## Print what package would build for this host
-	$(PACKAGE) --dry-run $(PACKAGE_FLAGS)
-
-manifest: ## Print dist/manifest.json
-	@cat dist/manifest.json 2>/dev/null || { echo 'no dist/manifest.json: run a package target first' >&2; exit 1; }
+build-ohos: ## Build HarmonyOS NEXT unsigned arm64 HAP
+	flutter build hap --release --target-platform ohos-arm64 --no-codesign --dart-define=APP_ENV=stable
 
 ##@ Run
 
-run: ## Run a safe mode debug build, the only kind allowed on a shared host; DEVICE=, ARGS=
+run: ## Run a safe mode debug build; DEVICE=, ARGS=
 	flutter run $(if $(wildcard env.json),--dart-define-from-file=env.json) --dart-define=SAFE_MODE=true \
 		$(if $(DEVICE),-d $(DEVICE)) $(ARGS)
-
-##@ Release
-
-release-plan: ## Print the next release tag and its notes without changing anything; KIND=pre|stable
-	bash tool/release.sh $(KIND) --dry-run
 
 ##@ Clean
 

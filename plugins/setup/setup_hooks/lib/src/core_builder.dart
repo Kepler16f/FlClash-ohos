@@ -14,19 +14,13 @@ typedef CoreBuildFunction = Future<BuildReport> Function(BuildRequest request);
 
 final _log = Logger('setup_hooks');
 
-/// CI sets `build_assets: false` for `flutter test`; no test loads the Core.
 bool buildsAssets(BuildInput input) =>
     input.userDefines['build_assets'] != false;
 
 final class CoreBuilder implements Builder {
-  const CoreBuilder({
-    CoreBuildFunction build = buildPlatform,
-    Architecture? hostArchitecture,
-  }) : _build = build,
-       _hostArchitecture = hostArchitecture;
+  const CoreBuilder({CoreBuildFunction build = buildPlatform}) : _build = build;
 
   final CoreBuildFunction _build;
-  final Architecture? _hostArchitecture;
 
   @override
   Future<void> run({
@@ -96,37 +90,22 @@ final class CoreBuilder implements Builder {
   BuildRequest? requestFor(BuildInput input) {
     if (!input.config.buildCodeAssets) return null;
     final code = input.config.code;
-    // Android's Core is the gomobile AAR the :core Gradle module builds.
-    final platform = switch (code.targetOS) {
-      OS.ohos => 'openharmony',
-      OS.linux => 'linux',
-      OS.macOS => 'macos',
-      OS.windows => 'windows',
-      _ => null,
-    };
-    if (platform == null) return null;
+    if (code.targetOS != OS.ohos) return null;
     final goarch = switch (code.targetArchitecture) {
       Architecture.arm => 'arm',
       Architecture.arm64 => 'arm64',
       Architecture.x64 => 'amd64',
-      final other => throw BuildException('No Core build for $platform $other'),
+      final other => throw BuildException(
+        'No Core build for openharmony $other',
+      ),
     };
-    final target = Target.resolve(platform: platform, goarch: goarch);
-
-    final host = _hostArchitecture ?? Architecture.current;
-    if (code.targetOS == OS.macOS && code.targetArchitecture != host) {
-      _log.info('Skipping non-host macOS slice: $target');
-      return null;
-    }
-
+    final target = Target.resolve(platform: 'openharmony', goarch: goarch);
     final rootDir = repositoryRoot(input);
     return BuildRequest(
       rootDir: rootDir,
       harnessDir: p.join(p.fromUri(input.packageRoot), 'setup_hooks'),
       target: target,
-      openHarmonyToolchain: code.targetOS == OS.ohos
-          ? _openHarmonyToolchain(code)
-          : null,
+      openHarmonyToolchain: _openHarmonyToolchain(code),
     );
   }
 
