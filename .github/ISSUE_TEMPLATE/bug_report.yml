@@ -32,53 +32,31 @@ body:
     attributes:
       label: 安装包 / Package
       description: >-
-        从 Releases 下载的文件名里有架构，如 `FlClash-0.9.4-windows-amd64-setup.exe`。/
-        The file name from Releases carries the architecture, such as `FlClash-0.9.4-windows-amd64-setup.exe`.
+        从 Releases 下载的 HarmonyOS NEXT 安装包类型。/
+        The HarmonyOS NEXT package used.
       options:
-        - Android APK arm64
-        - Android APK armv7
-        - Android APK amd64
-        - Android F-Droid
-        - Windows amd64 安装版 / installer (setup.exe)
-        - Windows amd64 便携版 / portable (zip)
-        - Windows arm64 安装版 / installer (setup.exe)
-        - Windows arm64 便携版 / portable (zip)
-        - macOS Apple 芯片 / Apple silicon (arm64 dmg)
-        - macOS Intel (amd64 dmg)
-        - macOS Homebrew
-        - Linux amd64 deb
-        - Linux amd64 rpm
-        - Linux amd64 AppImage
-        - Linux arm64 deb
-        - Linux arm64 rpm
-        - Linux arm64 AppImage
-        - 其他：第三方打包或自行编译 / Other packaging or a self-built copy
+        - HarmonyOS NEXT HAP arm64 (FlClash-*-ohos-arm64-unsigned.hap)
+        - 自行编译 / Self-built HAP
     validations:
       required: true
   - type: input
     id: os
     attributes:
-      label: 系统及版本 / OS and version
+      label: 系统及机型 / HarmonyOS version and device
       description: >-
-        Android 写系统版本和机型；Linux 另写发行版、桌面环境和 X11 或 Wayland。/
-        Android: OS version and phone model. Linux: also the distribution, desktop environment and X11 or Wayland.
-      placeholder: Android 16, Pixel 9 / Windows 11 24H2 / macOS 26.1 / Fedora 45, KDE Plasma 6.5, Wayland
+        请填写 HarmonyOS NEXT 具体系统版本号和设备型号（如涉及卓易通容器请一并注明）。/
+        HarmonyOS NEXT version and device model (note Zhuoyitong container if involved).
+      placeholder: HarmonyOS NEXT 6.0.0 / HUAWEI Mate 70 Pro
     validations:
       required: true
   - type: dropdown
     id: takeover
     attributes:
       label: 运行方式 / How traffic is taken over
-      description: >-
-        仪表盘上打开的开关，可多选。Android 是“VPN”；桌面在“网络接管”卡片里，是“系统代理”和“虚拟网卡”。/
-        The switches that are on in the Dashboard; pick all that apply. Android has "VPN"; on desktop the "Traffic
-        takeover" card has "System proxy" and "TUN".
       multiple: true
       options:
-        - VPN（Android）
-        - 系统代理 / System proxy（桌面 / desktop）
-        - 虚拟网卡 / TUN（桌面 / desktop）
-        - 都没开，只用代理端口 / None, only the proxy port
+        - VPN（HarmonyOS VpnExtension）
+        - 仅代理端口 / Proxy port only
     validations:
       required: true
   - type: dropdown

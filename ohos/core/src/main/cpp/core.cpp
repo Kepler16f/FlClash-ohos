@@ -178,14 +178,10 @@ void ProtectCallJsCallback(napi_env env, napi_value callback, void *context, voi
         call->settle(0);
         return;
     }
-    bool isPromise = false;
-    if (napi_is_promise(env, result, &isPromise) != napi_ok || !isPromise) {
-        ClearPendingException(env);
-        call->settle(0);
-        return;
-    }
     napi_value then = nullptr;
-    if (napi_get_named_property(env, result, "then", &then) != napi_ok || then == nullptr) {
+    napi_valuetype thenType = napi_undefined;
+    if (napi_get_named_property(env, result, "then", &then) != napi_ok || then == nullptr ||
+        napi_typeof(env, then, &thenType) != napi_ok || thenType != napi_function) {
         ClearPendingException(env);
         call->settle(0);
         return;

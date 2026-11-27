@@ -14,8 +14,9 @@ const DNS = '198.18.0.2'
 const DNS6 = 'fdfe:dcba:9876::2'
 const NET_ANY = '0.0.0.0'
 const NET_ANY6 = '::'
-const DEFAULT_OHOS_MTU = 1500
-const MAX_OHOS_MTU = 1500
+const DEFAULT_TUN_MTU = 9000
+const MIN_TUN_MTU = 1280
+const MAX_TUN_MTU = 65535
 
 export enum RPCType {
   invokeMethod,
@@ -83,7 +84,7 @@ export class ServiceStub extends rpc.RemoteObject {
 export default class VpnExtAbility extends VpnExtensionAbility {
   private service: ServiceStub | undefined
   private vpnConnection: vpnExtension.VpnConnection | undefined
-  private vpnId: string | undefined
+  private tunRunning: boolean = false
   private networkManager: NetworkManager | undefined
   private runTime: number = 0
   private sender: ChunkedSender = new ChunkedSender()
@@ -91,13 +92,19 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   onCreate(want: Want): void {
     this.vpnConnection = vpnExtension.createVpnConnection(this.context)
     this.networkManager = new NetworkManager()
+    this.networkManager.subscribe(updateDns, resetNetwork).catch((err: Error) => {
+      console.log(`NetworkManager subscribe failed <= ${err.message ?? err}`)
+    })
   }
 
   onDestroy(): void {
-    (this.vpnId ? stopTun() : Promise.resolve()).finally(() => {
-      this.vpnConnection?.destroy().then(() => {
-        this.vpnId = undefined
-        this.networkManager?.unsubscribe()
+    (this.tunRunning ? stopTun() : Promise.resolve()).catch(() => {
+    }).finally(() => {
+      this.tunRunning = false
+      this.vpnConnection?.destroy().catch(() => {
+      }).finally(() => {
+        this.networkManager?.unsubscribe().catch(() => {
+        })
       })
     })
   }
@@ -134,13 +141,13 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   }
 
   private resolveMtu(mtu: number): number {
-    if (mtu <= 0 || mtu > MAX_OHOS_MTU) {
-      return DEFAULT_OHOS_MTU
+    if (mtu <= 0) {
+      return DEFAULT_TUN_MTU
     }
-    return mtu
+    return Math.min(Math.max(mtu, MIN_TUN_MTU), MAX_TUN_MTU)
   }
 
-  private toVpnConfig(options: VpnOptions, vpnId?: string): vpnExtension.VpnConfig {
+  private toVpnConfig(options: VpnOptions): vpnExtension.VpnConfig {
     const routeAll = options.routeAddress.length === 0
     const ipv4RouteAddress = options.routeAddress.filter((it) => !it.includes(':'))
     const ipv6RouteAddress = options.routeAddress.filter((it) => it.includes(':'))
@@ -168,7 +175,6 @@ export default class VpnExtAbility extends VpnExtensionAbility {
       isIPv6Accepted: options.ipv6,
       isBlocking: false,
     }
-    if (vpnId) config.vpnId = vpnId
 
     const accessControl = options.accessControlProps
     if (accessControl.enable) {
@@ -252,53 +258,73 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     invokeMethod((callbackData: string) => { this.sendCallback(remote, callbackData) }, data)
   }
 
+  private teardownTun(): Promise<void> {
+    if (!this.tunRunning) {
+      return Promise.resolve()
+    }
+    this.tunRunning = false
+    return stopTun().catch(() => {
+    }).then((): Promise<void> => {
+      const conn = this.vpnConnection
+      if (!conn) {
+        return Promise.resolve()
+      }
+      return conn.destroy().catch(() => {
+      })
+    })
+  }
+
   handleStartService(vpnOptions: VpnOptions, runTime: number, remote: rpc.RemoteObject): void {
+    this.networkManager?.refresh()
     if (vpnOptions.enable) {
       const mtu = this.resolveMtu(vpnOptions.mtu)
-      this.vpnConnection?.generateVpnId().then((vpnId: string) => {
-        const vpnConfig = this.toVpnConfig(vpnOptions, vpnId)
-        return this.vpnConnection?.create(vpnConfig).then((fd: number) => startTUN(
-          (socketFd: number): Promise<void> => this.protect(socketFd),
-          (protocol: number, source: string, target: string): number => this.resolveUid(protocol, source, target),
-          fd,
-          vpnOptions.stack,
-          this.toTunAddress(vpnOptions),
-          this.toTunDns(vpnOptions),
-          JSON.stringify({
-            mtu,
-            'congestion-controller': vpnOptions.congestionController ?? '',
-          }),
-        )).then((started: boolean) => {
-          if (!started) {
-            this.vpnConnection?.destroy()
-            throw new Error('Core rejected the TUN file descriptor')
-          }
-          this.vpnId = vpnId
-          this.networkManager?.subscribe(updateDns, resetNetwork)
-          this.runTime = runTime !== 0 ? runTime : Date.now()
-        })
+      const vpnConfig = this.toVpnConfig(vpnOptions)
+
+      this.teardownTun().then((): Promise<number> => {
+        const conn = this.vpnConnection
+        if (!conn) {
+          return Promise.reject(new Error('VpnConnection is unavailable'))
+        }
+        return conn.create(vpnConfig)
+      }).then((fd: number) => startTUN(
+        (socketFd: number): Promise<void> => this.protect(socketFd),
+        (protocol: number, source: string, target: string): number => this.resolveUid(protocol, source, target),
+        fd,
+        vpnOptions.stack,
+        this.toTunAddress(vpnOptions),
+        this.toTunDns(vpnOptions),
+        JSON.stringify({
+          mtu,
+          'congestion-controller': vpnOptions.congestionController ?? '',
+        }),
+      )).then((started: boolean) => {
+        if (!started) {
+          this.vpnConnection?.destroy().catch(() => {})
+          throw new Error('Core rejected the TUN file descriptor')
+        }
+        this.tunRunning = true
+        this.runTime = runTime !== 0 ? runTime : Date.now()
       }).catch((err: Error) => {
         console.log(`Call startTUN failed <= ${err.message ?? err}`)
+        this.tunRunning = false
+        this.runTime = 0
       }).finally(() => {
         this.sendResult(remote, this.runTime)
       })
     } else {
-      this.vpnId = undefined
-      this.networkManager?.subscribe(updateDns, resetNetwork)
+      this.tunRunning = false
       this.runTime = runTime !== 0 ? runTime : Date.now()
       this.sendResult(remote, this.runTime)
     }
   }
 
   handleStopService(remote: rpc.RemoteObject): void {
-    (this.vpnId ? stopTun() : Promise.resolve()).catch(() => {
+    (this.tunRunning ? stopTun() : Promise.resolve()).catch(() => {
     }).then(() => {
       return this.vpnConnection?.destroy().catch(() => {
       })
     }).finally(() => {
-      this.vpnId = undefined
-      this.networkManager?.unsubscribe().catch(() => {
-      })
+      this.tunRunning = false
       this.runTime = 0
       this.sendResult(remote, this.runTime)
     })
@@ -312,4 +338,3 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     quickSetup((callbackData: string) => { this.sendCallback(remote, callbackData) }, initParams, setupParams)
   }
 }
-

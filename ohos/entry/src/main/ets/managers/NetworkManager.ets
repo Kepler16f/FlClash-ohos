@@ -73,6 +73,11 @@ export default class NetworkManager {
 
   private seedExistingNetworks(): void {
     try {
+      const defaultNet = connection.getDefaultNetSync()
+      this.seedNetwork(defaultNet)
+    } catch (_err) {
+    }
+    try {
       const nets = connection.getAllNetsSync()
       for (const netHandle of nets) {
         this.seedNetwork(netHandle)
@@ -94,6 +99,11 @@ export default class NetworkManager {
       this.updateTimer = -1
       this.flushNetworkUpdate()
     }, DNS_UPDATE_DELAY_MS)
+  }
+
+  refresh(): void {
+    this.seedExistingNetworks()
+    this.flushNetworkUpdate()
   }
 
   private flushNetworkUpdate(): void {
@@ -144,7 +154,7 @@ export default class NetworkManager {
           .map((address: connection.NetAddress) => this.asSocketAddressText(address, 53))
       )
     )
-    if (bestNetId !== null && dnsList.length === 0) {
+    if (dnsList.length === 0) {
       return
     }
     if (dnsList.length === this.preDnsList.length && dnsList.every((dns: string, i: number) => dns === this.preDnsList[i])) {
@@ -155,8 +165,13 @@ export default class NetworkManager {
   }
 
   subscribe(callback: (s: string) => void, onNetworkChanged?: () => void): Promise<void> {
-    return this.unsubscribe().catch(() => {
-    }).then(() => new Promise<void>((resolve, reject) => {
+    if (this.netConnection !== null) {
+      this.onDnsUpdate = callback
+      this.onNetworkChanged = onNetworkChanged ?? null
+      this.refresh()
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve, reject) => {
       this.onDnsUpdate = callback
       this.onNetworkChanged = onNetworkChanged ?? null
       this.networkMap.clear()
@@ -169,12 +184,13 @@ export default class NetworkManager {
       netConnection.on('netAvailable', (netHandle: connection.NetHandle) => {
         if (netHandle?.netId) {
           this.seedNetwork(netHandle)
-          this.scheduleUpdate()
+          this.flushNetworkUpdate()
         }
       })
 
       netConnection.on('netCapabilitiesChange', (netCapabilityInfo: connection.NetCapabilityInfo) => {
-        const netId = netCapabilityInfo?.netHandle?.netId
+        const netHandle = netCapabilityInfo?.netHandle
+        const netId = netHandle?.netId
         const bearerTypes = netCapabilityInfo?.netCap?.bearerTypes
         if (netId && bearerTypes) {
           let network = this.networkMap.get(netId)
@@ -183,12 +199,16 @@ export default class NetworkManager {
             this.networkMap.set(netId, network)
           }
           network.bearerTypes = bearerTypes
+          if (network.dnses.length === 0 && netHandle) {
+            this.seedNetwork(netHandle)
+          }
           this.scheduleUpdate()
         }
       })
 
       netConnection.on('netConnectionPropertiesChange', (netConnectionPropertyInfo: connection.NetConnectionPropertyInfo) => {
-        const netId = netConnectionPropertyInfo?.netHandle?.netId
+        const netHandle = netConnectionPropertyInfo?.netHandle
+        const netId = netHandle?.netId
         const dnses = netConnectionPropertyInfo?.connectionProperties?.dnses
         if (netId && dnses) {
           let network = this.networkMap.get(netId)
@@ -197,6 +217,9 @@ export default class NetworkManager {
             this.networkMap.set(netId, network)
           }
           network.dnses = dnses
+          if (network.bearerTypes.length === 0 && netHandle) {
+            this.seedNetwork(netHandle)
+          }
           this.scheduleUpdate()
         }
       })
@@ -209,6 +232,7 @@ export default class NetworkManager {
       })
 
       this.seedExistingNetworks()
+      this.flushNetworkUpdate()
 
       netConnection.register((err: Error) => {
         if (err) {
@@ -219,7 +243,7 @@ export default class NetworkManager {
           resolve()
         }
       })
-    }))
+    })
   }
 
   unsubscribe(): Promise<void> {

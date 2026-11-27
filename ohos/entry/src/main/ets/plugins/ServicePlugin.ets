@@ -111,19 +111,34 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
     this.parent.handleInvokeMethod(call.args, callbackStub)
   }
 
+  private reportStartFailure(revision: number): void {
+    globalState.runTime = 0
+    globalState.runState = RunState.stop
+    const report = new Map<string, Object | null>()
+    report.set('revision', revision)
+    report.set('failure', null)
+    this.channel?.invokeMethod('stopped', report)
+    publishEvent('SERVICE_STOP', '')
+  }
+
   private start(call: MethodCall, result: MethodResult): void {
     if (typeof call.args === 'number') {
       this.commandRevision = call.args
     }
+    const revision = this.commandRevision
     if (globalState.runState === RunState.stop) {
       globalState.runState = RunState.pending
       const options = globalState.state?.vpnOptions ?? new VpnOptions()
       const resultStub = new ResultStub('handleStart', (runTime: number) => {
-        globalState.runTime = runTime
-        globalState.runState = runTime !== 0 ? RunState.start : RunState.stop
+        if (runTime !== 0) {
+          globalState.runTime = runTime
+          globalState.runState = RunState.start
+        } else {
+          this.reportStartFailure(revision)
+        }
       })
       this.parent.handleStartService(options, globalState.runTime, resultStub).catch(() => {
-        globalState.runState = RunState.stop
+        this.reportStartFailure(revision)
       })
     }
     result.success(true)
