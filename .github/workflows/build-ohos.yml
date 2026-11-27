@@ -94,14 +94,43 @@ jobs:
           workspaces: plugins/rust_api/rust
           cache-directories: .dart_tool/hooks_runner
 
-      - name: Clone Flutter-ohos SDK (oh-3.50.0-preview)
+      - name: Cache Flutter-ohos SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/flutter_ohos
+            ~/.pub-cache
+          key: flutter-ohos-${{ env.FLUTTER_OHOS_BRANCH }}-v2-${{ hashFiles('pubspec.yaml') }}
+          restore-keys: |
+            flutter-ohos-${{ env.FLUTTER_OHOS_BRANCH }}-v2-
+
+      - name: Clone and patch Flutter-ohos SDK (oh-3.50.0-preview)
         run: |
           FLUTTER_OHOS_DIR="$RUNNER_TEMP/flutter_ohos"
-          git clone --branch "$FLUTTER_OHOS_BRANCH" --depth 1 "$FLUTTER_OHOS_REPO" "$FLUTTER_OHOS_DIR"
+          if [ ! -d "$FLUTTER_OHOS_DIR/.git" ]; then
+            git clone --branch "$FLUTTER_OHOS_BRANCH" --depth 1 "$FLUTTER_OHOS_REPO" "$FLUTTER_OHOS_DIR"
+          fi
           cd "$FLUTTER_OHOS_DIR"
           git config --global --add safe.directory "$FLUTTER_OHOS_DIR"
           if ! git show-ref --verify --quiet refs/tags/3.50.0; then
             git tag 3.50.0 HEAD
+          fi
+          TARGETS_FILE="packages/flutter_tools/lib/src/isolated/native_assets/targets.dart"
+          if grep -q 'targetOS: OS.linux,' "$TARGETS_FILE"; then
+            python3 -c '
+from pathlib import Path
+p = Path("packages/flutter_tools/lib/src/isolated/native_assets/targets.dart")
+s = p.read_text()
+old = """        // TODO(ohos): Revert to OS.ohos once hosted package:code_assets
+        // recognizes OHOS.
+        targetOS: OS.linux,"""
+new = """        // Patched for OHOS native hooks (code_assets recognizes OS.ohos).
+        targetOS: OS.ohos,"""
+assert old in s, "OhosAssetTarget targetOS shim not found"
+p.write_text(s.replace(old, new, 1))
+'
+            rm -f bin/cache/flutter_tools.stamp
+            echo "Patched OhosAssetTarget targetOS -> OS.ohos"
           fi
           echo "$FLUTTER_OHOS_DIR/bin" >> "$GITHUB_PATH"
           echo "FLUTTER_ROOT=$FLUTTER_OHOS_DIR" >> "$GITHUB_ENV"
