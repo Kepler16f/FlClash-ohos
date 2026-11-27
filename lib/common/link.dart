@@ -80,7 +80,9 @@ class LinkManager {
 
   @visibleForTesting
   Stream<Uri> Function() uriLinkStream = () =>
-      Platform.isAndroid ? androidLinks() : desktopLinks();
+      Platform.isAndroid || Platform.operatingSystem == 'ohos'
+      ? androidLinks()
+      : desktopLinks();
 
   Future<void> initAppLinksListen(
     Function(String url) installConfigCallBack,

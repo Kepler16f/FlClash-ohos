@@ -240,7 +240,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   rawConfig.addAll(
     inboundConfigOf(realPatchConfig, authentication: data.authentication),
   );
-  rawConfig['find-process-mode'] = realPatchConfig.findProcessMode.name;
+  rawConfig['find-process-mode'] = system.isOhos
+      ? FindProcessMode.off.name
+      : realPatchConfig.findProcessMode.name;
   rawConfig['mode'] = realPatchConfig.mode.name;
   // auto-route is always on, so without auto-detect-interface the core sends
   // its own outbound back into the TUN unless interface-name binds it, and

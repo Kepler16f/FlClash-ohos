@@ -44,7 +44,9 @@ class _ConnectivityManagerState extends ConsumerState<ConnectivityManager> {
     super.initState();
     final stream =
         widget.connectivityStream ??
-        (system.isAndroid ? app!.networkChanges : networkChanges());
+        (system.isAndroid || system.isOhos
+            ? app!.networkChanges
+            : networkChanges());
     subscription = stream.listen(_handleResults);
     ref.listenManual(excludeSSIDsProvider.select((state) => state.isNotEmpty), (
       previous,

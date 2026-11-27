@@ -281,6 +281,13 @@ class App extends AppIconSource {
     });
   }
 
+  Future<bool?> setBackgroundRunning(bool value) async {
+    if (!system.isOhos) return false;
+    return methodChannel.invokeMethod<bool>('setBackgroundRunning', {
+      'value': value,
+    });
+  }
+
   Future<AppExitInfo?> getLastExitInfo() async {
     try {
       final raw = await methodChannel
@@ -307,4 +314,4 @@ List<String> _parsePackageNames(String raw) {
   return [for (final item in decoded) item.toString()];
 }
 
-final app = system.isAndroid ? App() : null;
+final app = system.isAndroid || system.isOhos ? App() : null;

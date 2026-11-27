@@ -330,6 +330,7 @@ class SetupAction extends _$SetupAction {
 
   Future<void> _setListening(bool running) async {
     final vpnOptions = await ref.read(vpnOptionsProvider.future);
+    await app?.setBackgroundRunning(running);
     try {
       await setCoreRunning(running);
     } catch (error) {

@@ -1,4 +1,4 @@
-//go:build android
+//go:build android || openharmony
 
 package core
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,7 +98,9 @@ func (th *TunHandler) handleResolveProcess(source, target net.Addr) (int, string
 		protocol = syscall.IPPROTO_TCP
 	}
 	var uid int
-	if sdkVersion.Load() < 29 {
+	if runtime.GOOS == "android" && sdkVersion.Load() < 29 {
+		uid = platform.QuerySocketUidFromProcFs(source, target)
+	} else if runtime.GOOS != "android" && sdkVersion.Load() < 23 {
 		uid = platform.QuerySocketUidFromProcFs(source, target)
 	} else {
 		uid = th.callbacks.ResolveUid(protocol, source.String(), target.String())
@@ -105,7 +108,10 @@ func (th *TunHandler) handleResolveProcess(source, target net.Addr) (int, string
 	if uid < 0 {
 		return -1, ""
 	}
-	return uid, th.callbacks.ResolvePackage(uid)
+	if runtime.GOOS == "android" {
+		return uid, th.callbacks.ResolvePackage(uid)
+	}
+	return uid, ""
 }
 
 var (

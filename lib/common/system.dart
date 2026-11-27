@@ -40,12 +40,14 @@ class System {
 
   bool get isLinux => Platform.isLinux;
 
+  bool get isOhos => Platform.operatingSystem == 'ohos';
+
   bool get isTV => _isTV;
 
   /// The OS major version: the API level on Android, the macOS major
   /// version, 10 on Windows 10 and 11 alike, and 0 elsewhere.
   Future<int> init() async {
-    if (isAndroid) {
+    if (isAndroid || isOhos) {
       final info = await app!.getDeviceInfo();
       _isTV = info.isTelevision;
       return info.sdkInt;
@@ -195,7 +197,7 @@ class System {
   }
 
   Future<AuthorizeCode> authorizeCore() async {
-    if (system.isAndroid) {
+    if (system.isAndroid || system.isOhos) {
       return AuthorizeCode.error;
     }
     if (system.isWindows) {
@@ -252,7 +254,7 @@ class System {
   }
 
   Future<void> exit() async {
-    if (system.isAndroid) {
+    if (system.isAndroid || system.isOhos) {
       await SystemNavigator.pop();
     }
   }

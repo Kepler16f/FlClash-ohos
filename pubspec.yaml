@@ -12,6 +12,9 @@ hooks:
       build_assets: true
     rust_api:
       build_assets: true
+    sqlite3:
+      source: sqlite3
+      url_pattern: "https://github.com/tljk/sqlite3.dart/releases/download/$RELEASE_TAG/$FILENAME"
 
 dependencies:
   flutter:
@@ -56,6 +59,106 @@ dependencies:
     path: plugins/prism_ui
   setup:
     path: plugins/setup
+
+dependency_overrides:
+  sqlite3:
+    git:
+      url: https://github.com/tljk/sqlite3.dart
+      path: sqlite3
+      ref: main
+  native_toolchain_rust:
+    git:
+      url: https://github.com/tljk/native_toolchain_rust.git
+      path: native_toolchain_rust
+      ref: main
+  package_info_plus:
+    git:
+      url: https://github.com/tljk/plus_plugins.git
+      path: packages/package_info_plus/package_info_plus
+      ref: main
+  file_picker:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      ref: v12.0.0-fix-ohos
+  android_file_picker:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_android
+      ref: v12.0.0-fix-ohos
+  file_picker_darwin:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_darwin
+      ref: v12.0.0-fix-ohos
+  file_picker_linux:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_linux
+      ref: v12.0.0-fix-ohos
+  file_picker_ohos:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_ohos
+      ref: v12.0.0-fix-ohos
+  windows_file_picker:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_windows
+      ref: v12.0.0-fix-ohos
+  file_picker_web:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_web
+      ref: v12.0.0-fix-ohos
+  file_picker_platform_interface:
+    git:
+      url: https://github.com/tljk/flutter_file_picker.git
+      path: packages/file_picker_platform_interface
+      ref: v12.0.0-fix-ohos
+  mobile_scanner:
+    git:
+      url: https://github.com/tljk/mobile_scanner.git
+      ref: v7.4.0-fix-ohos
+  path_provider:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/path_provider/path_provider
+      ref: br_path_provider-v2.1.5_ohos
+  url_launcher:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/url_launcher/url_launcher
+      ref: br_url_launcher-v6.3.2_ohos
+  shared_preferences:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/shared_preferences/shared_preferences
+      ref: br_shared_preferences-v2.5.4_ohos
+  shared_preferences_foundation:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/shared_preferences/shared_preferences_foundation
+      ref: br_shared_preferences-v2.5.4_ohos
+  image_picker:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/image_picker/image_picker
+      ref: br_image_picker-v1.2.1_ohos
+  code_assets:
+    git:
+      url: https://gitcode.com/zhong_ning/fluttertpc_dart_native_zn_whl_1009.git
+      path: pkgs/code_assets
+      ref: flutter_3.50.0_deps
+  hooks:
+    git:
+      url: https://gitcode.com/zhong_ning/fluttertpc_dart_native_zn_whl_1009.git
+      path: pkgs/hooks
+      ref: flutter_3.50.0_deps
+  native_toolchain_c:
+    git:
+      url: https://gitcode.com/hxa-flutter/native_toolchain_c.git
+      ref: main
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

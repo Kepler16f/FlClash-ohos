@@ -1,0 +1,164 @@
+name: Build HarmonyOS NEXT HAP
+
+on:
+  push:
+    branches:
+      - 'v*-ohos'
+      - 'main'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDK_VERSION: 26.0.0.821
+  FLUTTER_OHOS_REPO: https://gitcode.com/CPF-Flutter/flutter_flutter.git
+  FLUTTER_OHOS_BRANCH: oh-3.50.0-preview
+  PUB_HOSTED_URL: https://pub.flutter-io.cn
+  FLUTTER_STORAGE_BASE_URL: https://storage.flutter-io.cn
+
+jobs:
+  build-ohos:
+    name: Build OHOS arm64 HAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Patch Clash.Meta for OpenHarmony
+        run: |
+          git -C core/Clash.Meta apply ../../.github/patches/clash_meta_ohos.patch
+          git -C core/Clash.Meta status -s
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev clang llvm-dev libclang-dev patch
+
+      - name: Setup OpenHarmony SDK
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: ${{ env.SDK_VERSION }}
+          cache: true
+
+      - name: Setup OpenHarmony Go toolchain
+        run: |
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), "Python 3.12+ is required"'
+          git clone -b v0.1.0 --depth 1 https://github.com/DreamistW/go-ohos-port.git "$RUNNER_TEMP/go-ohos-port"
+          python3 "$RUNNER_TEMP/go-ohos-port/scripts/prepare-toolchain.py" "$RUNNER_TEMP/ohos-go"
+          echo "GOROOT=$RUNNER_TEMP/ohos-go/go" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ohos-go/go/bin" >> "$GITHUB_PATH"
+
+      - name: Verify OpenHarmony Go and SDK
+        run: |
+          go version
+          go env GOOS GOARCH GOROOT
+          echo "OHOS_NDK_HOME=$OHOS_NDK_HOME"
+          ls -la "$OHOS_NDK_HOME/native/llvm/bin/aarch64-unknown-linux-ohos-clang"
+          hvigorw -v || true
+          ohpm -v || true
+
+      - name: Validate Go core for OpenHarmony
+        working-directory: core
+        run: |
+          CC="$OHOS_NDK_HOME/native/llvm/bin/aarch64-unknown-linux-ohos-clang"
+          tags="$(sed -n 's/^tags: *//p' ../build_config.yaml)"
+          export CGO_ENABLED=1 GOOS=openharmony GOARCH=arm64 CC
+          go vet "-tags=$tags" . ./tun ./platform ./ohos
+
+      - name: Setup Rust toolchain
+        run: |
+          rustup show
+          rustup toolchain install 1.99.0 --profile minimal || true
+          rustup target add aarch64-unknown-linux-ohos --toolchain 1.99.0 || rustup target add aarch64-unknown-linux-ohos
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ohos-arm64
+          workspaces: plugins/rust_api/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Clone Flutter-ohos SDK (oh-3.50.0-preview)
+        run: |
+          FLUTTER_OHOS_DIR="$RUNNER_TEMP/flutter_ohos"
+          git clone --branch "$FLUTTER_OHOS_BRANCH" --depth 1 "$FLUTTER_OHOS_REPO" "$FLUTTER_OHOS_DIR"
+          cd "$FLUTTER_OHOS_DIR"
+          git config --global --add safe.directory "$FLUTTER_OHOS_DIR"
+          if ! git show-ref --verify --quiet refs/tags/3.50.0; then
+            git tag 3.50.0 HEAD
+          fi
+          echo "$FLUTTER_OHOS_DIR/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$FLUTTER_OHOS_DIR" >> "$GITHUB_ENV"
+        timeout-minutes: 20
+
+      - name: Configure npm and ohpm registries
+        run: |
+          echo "registry=https://repo.huaweicloud.com/repository/npm/" > ~/.npmrc
+          echo "@ohos:registry=https://repo.harmonyos.com/npm/" >> ~/.npmrc
+
+      - name: Verify Flutter-ohos
+        run: |
+          flutter --version
+          dart --version
+          flutter doctor -v || true
+
+      - name: Get Flutter dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if flutter pub get; then
+              echo "flutter pub get succeeded on attempt $attempt"
+              exit 0
+            fi
+            echo "::warning::flutter pub get failed on attempt $attempt, retrying in 20s..."
+            sleep 20
+          done
+          echo "::error::flutter pub get failed after 5 attempts"
+          exit 1
+
+      - name: Build HarmonyOS NEXT HAP (ohos-arm64)
+        run: |
+          VERSION=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*$//')
+          BUILD_NUMBER=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*[^+]*\+//')
+          echo "Building FlClash version=$VERSION build=$BUILD_NUMBER"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          set +e
+          flutter build hap --release --target-platform ohos-arm64 --no-codesign \
+            --dart-define=APP_ENV=stable \
+            --build-name="$VERSION" \
+            --build-number="$BUILD_NUMBER" \
+            -v
+          BUILD_STATUS=$?
+          set -e
+
+          HAP="$(find ohos/entry/build -type f -name '*.hap' 2>/dev/null | head -n 1)"
+          if [ -z "$HAP" ]; then
+            echo "::error::No HAP file produced (flutter exit code: $BUILD_STATUS)."
+            find ohos -maxdepth 5 -type f -name '*.hap' -print || true
+            exit 1
+          fi
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "::warning::flutter build hap exited with $BUILD_STATUS but produced $HAP"
+          fi
+
+          mkdir -p dist
+          HAP_NAME="FlClash-${VERSION}-ohos-arm64-unsigned.hap"
+          cp "$HAP" "dist/$HAP_NAME"
+          echo "HAP_NAME=$HAP_NAME" >> "$GITHUB_ENV"
+          ls -lh "dist/$HAP_NAME"
+        timeout-minutes: 50
+
+      - name: Upload HAP artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.HAP_NAME }}
+          path: dist/${{ env.HAP_NAME }}
+          archive: false
+          retention-days: 30
+          if-no-files-found: error

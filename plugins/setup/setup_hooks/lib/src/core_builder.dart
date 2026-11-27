@@ -98,6 +98,7 @@ final class CoreBuilder implements Builder {
     final code = input.config.code;
     // Android's Core is the gomobile AAR the :core Gradle module builds.
     final platform = switch (code.targetOS) {
+      OS.ohos => 'openharmony',
       OS.linux => 'linux',
       OS.macOS => 'macos',
       OS.windows => 'windows',
@@ -123,7 +124,22 @@ final class CoreBuilder implements Builder {
       rootDir: rootDir,
       harnessDir: p.join(p.fromUri(input.packageRoot), 'setup_hooks'),
       target: target,
+      openHarmonyToolchain: code.targetOS == OS.ohos
+          ? _openHarmonyToolchain(code)
+          : null,
     );
+  }
+
+  OpenHarmonyToolchain _openHarmonyToolchain(CodeConfig code) {
+    final compiler = code.cCompiler?.compiler;
+    if (compiler == null) {
+      throw InfraError(
+        message:
+            'Flutter passed no NDK C compiler to the setup build hook; '
+            'install the NDK version ohos/build-profile.json5 names',
+      );
+    }
+    return OpenHarmonyToolchain(clangDirectory: p.dirname(p.fromUri(compiler)));
   }
 
   String repositoryRoot(BuildInput input) {

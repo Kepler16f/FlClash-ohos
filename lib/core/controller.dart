@@ -19,7 +19,7 @@ extension type CoreController._(CoreHandlerInterface _interface)
 
   factory CoreController() {
     return _instance ??= CoreController._(
-      system.isAndroid ? coreLib! : coreService!,
+      system.isAndroid || system.isOhos ? coreLib! : coreService!,
     );
   }
 
@@ -59,8 +59,8 @@ extension type CoreController._(CoreHandlerInterface _interface)
         final asset = 'assets/data/$geoFileName';
         // rootBundle inflates the asset on the platform thread, which Android
         // shares with the UI: the four files stall frames for over 100 ms.
-        if (app case final app?) {
-          await app.extractAsset(asset, geoFile.path);
+        if (system.isAndroid && app != null) {
+          await app!.extractAsset(asset, geoFile.path);
           continue;
         }
         final data = await rootBundle.load(asset);

@@ -18,6 +18,18 @@ dependencies:
   setup_hooks:
     path: ../setup/setup_hooks
 
+dependency_overrides:
+  code_assets:
+    git:
+      url: https://gitcode.com/zhong_ning/fluttertpc_dart_native_zn_whl_1009.git
+      path: pkgs/code_assets
+      ref: flutter_3.50.0_deps
+  hooks:
+    git:
+      url: https://gitcode.com/zhong_ning/fluttertpc_dart_native_zn_whl_1009.git
+      path: pkgs/hooks
+      ref: flutter_3.50.0_deps
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
