@@ -1,0 +1,77 @@
+diff --git a/lib/scroll_behavior.dart b/lib/scroll_behavior.dart
+index f676fc4..8a00e76 100644
+--- a/lib/scroll_behavior.dart
++++ b/lib/scroll_behavior.dart
+@@ -8,6 +8,7 @@ import 'package:prism_ui/theme_data.dart';
+ 
+ bool isTouchPlatform(TargetPlatform platform) => switch (platform) {
+   TargetPlatform.android ||
++  TargetPlatform.ohos ||
+   TargetPlatform.iOS ||
+   TargetPlatform.fuchsia => true,
+   TargetPlatform.linux ||
+@@ -61,7 +62,7 @@ class BaseScrollBehavior extends ScrollBehavior {
+     ScrollableDetails details,
+   ) {
+     return switch (getPlatform(context)) {
+-      TargetPlatform.android => StretchingOverscrollIndicator(
++      TargetPlatform.android || TargetPlatform.ohos => StretchingOverscrollIndicator(
+         axisDirection: details.direction,
+         clipBehavior: details.decorationClipBehavior ?? Clip.hardEdge,
+         child: child,
+diff --git a/lib/side_sheet.dart b/lib/side_sheet.dart
+index a9bd271..f51b881 100644
+--- a/lib/side_sheet.dart
++++ b/lib/side_sheet.dart
+@@ -253,6 +253,7 @@ class _ModalSideSheetState<T> extends State<_ModalSideSheet<T>> {
+       case TargetPlatform.macOS:
+         return '';
+       case TargetPlatform.android:
++      case TargetPlatform.ohos:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.linux:
+       case TargetPlatform.windows:
+diff --git a/lib/text_selection_controls.dart b/lib/text_selection_controls.dart
+index 4e53895..67238f0 100644
+--- a/lib/text_selection_controls.dart
++++ b/lib/text_selection_controls.dart
+@@ -19,6 +19,7 @@ bool get isDesktopPlatform => switch (defaultTargetPlatform) {
+   TargetPlatform.linux ||
+   TargetPlatform.windows => true,
+   TargetPlatform.android ||
++  TargetPlatform.ohos ||
+   TargetPlatform.iOS ||
+   TargetPlatform.fuchsia => false,
+ };
+@@ -26,6 +27,7 @@ bool get isDesktopPlatform => switch (defaultTargetPlatform) {
+ TextSelectionControls textSelectionControlsFor(TargetPlatform platform) =>
+     switch (platform) {
+       TargetPlatform.android ||
++      TargetPlatform.ohos ||
+       TargetPlatform.iOS ||
+       TargetPlatform.fuchsia => _touchTextSelectionControls,
+       TargetPlatform.macOS ||
+diff --git a/lib/theme_data.dart b/lib/theme_data.dart
+index c277bff..ceb57a3 100644
+--- a/lib/theme_data.dart
++++ b/lib/theme_data.dart
+@@ -96,6 +96,7 @@ ColorScheme _defaultScheme(Brightness brightness) =>
+   bool display = false,
+ }) => switch (platform) {
+   TargetPlatform.android ||
++  TargetPlatform.ohos ||
+   TargetPlatform.fuchsia => (family: 'Roboto', fallback: null),
+   // Apple switches between SF Pro Display and Text at 20 pt.
+   TargetPlatform.iOS => (
+diff --git a/lib/tooltip.dart b/lib/tooltip.dart
+index c63c402..190161b 100644
+--- a/lib/tooltip.dart
++++ b/lib/tooltip.dart
+@@ -60,6 +60,7 @@ class _TooltipBox extends StatelessWidget {
+       TargetPlatform.linux ||
+       TargetPlatform.windows => true,
+       TargetPlatform.android ||
++      TargetPlatform.ohos ||
+       TargetPlatform.fuchsia ||
+       TargetPlatform.iOS => false,
+     };

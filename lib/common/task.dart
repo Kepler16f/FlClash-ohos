@@ -241,7 +241,7 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     inboundConfigOf(realPatchConfig, authentication: data.authentication),
   );
   rawConfig['find-process-mode'] = system.isOhos
-      ? FindProcessMode.off.name
+      ? 'off'
       : realPatchConfig.findProcessMode.name;
   rawConfig['mode'] = realPatchConfig.mode.name;
   // auto-route is always on, so without auto-detect-interface the core sends
