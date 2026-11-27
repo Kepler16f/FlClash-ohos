@@ -124,7 +124,7 @@
   "systemProxy": "システムプロキシ",
   "safeMode": "セーフモード",
   "safeModeAppTitle": "{appName}（セーフモード）",
-  "project": "プロジェクト",
+  "project": "上流プロジェクト",
   "core": "コア",
   "tabAnimation": "タブアニメーション",
   "desc": "ClashMetaベースのマルチプラットフォーム対応プロキシクライアント。シンプルで使いやすく、オープンソースで広告もありません。",
@@ -269,7 +269,7 @@
   "proxyGroup": "プロキシグループ",
   "go": "開く",
   "externalLink": "外部リンク",
-  "otherContributors": "その他の貢献者",
+  "otherContributors": "上流プロジェクトのその他の貢献者",
   "appIconDesign": "アプリアイコンのデザイン",
   "autoCloseConnections": "接続を自動的に閉じる",
   "onlyStatisticsProxy": "プロキシトラフィックのみ集計",
@@ -278,6 +278,7 @@
   "sidebar": "サイドバー",
   "backgroundBlur": "背景のぼかし",
   "liquidGlass": "リキッドグラス",
+  "immersiveLight": "イマーシブライト",
   "keepAliveIntervalDesc": "TCPキープアライブ間隔",
   "entries": " 件",
   "local": "ローカル",
@@ -1235,5 +1236,8 @@
   "selectHttpRequestHint": "リクエスト、レスポンス、所要時間がここに表示されます",
   "httpConditionShows": "{count} 件のリクエストに絞り込みます",
   "httpConditionValuesIn": "現在のリクエストの{field}",
-  "httpConditionTip": "同じフィールドの条件はいずれか一つ、異なるフィールドの条件はすべてに一致します。"
+  "httpConditionTip": "同じフィールドの条件はいずれか一つ、異なるフィールドの条件はすべてに一致します。",
+  "harmonyOsPortProject": "HarmonyOS 移植プロジェクト",
+  "portDevelopers": "移植開発者",
+  "harmonyOsPortDevelopment": "HarmonyOS 移植開発"
 }

@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -406,7 +407,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get project => 'Project';
+  String get project => 'Upstream project';
 
   @override
   String get core => 'Core';
@@ -874,7 +875,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get externalLink => 'External link';
 
   @override
-  String get otherContributors => 'Other contributors';
+  String get otherContributors => 'Other upstream contributors';
 
   @override
   String get appIconDesign => 'App icon design';
@@ -899,6 +900,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liquidGlass => 'Liquid Glass';
+
+  @override
+  String get immersiveLight => 'Immersive Light';
 
   @override
   String get keepAliveIntervalDesc => 'TCP keep-alive interval';
@@ -3447,8 +3451,7 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other:
           '$label SUB-RULE rules were dropped, since custom profiles do not support sub-rules',
-      one:
-          '1 SUB-RULE rule was dropped, since custom profiles do not support sub-rules',
+      one: '1 SUB-RULE rule was dropped, since custom profiles do not support sub-rules',
     );
     return '$_temp0';
   }
@@ -4288,4 +4291,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Conditions on one field match any of them, on different fields all.';
+
+  @override
+  String get harmonyOsPortProject => 'HarmonyOS port project';
+
+  @override
+  String get portDevelopers => 'Port developers';
+
+  @override
+  String get harmonyOsPortDevelopment => 'HarmonyOS port development';
 }

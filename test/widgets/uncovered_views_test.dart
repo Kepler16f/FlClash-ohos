@@ -254,7 +254,11 @@ void main() {
     await tester.pump();
 
     expect(find.byType(AboutView), findsOneWidget);
-    expect(find.text('Telegram'), findsOneWidget);
+    expect(find.text('Telegram'), findsNothing);
+    expect(
+      find.text(currentAppLocalizations.harmonyOsPortProject),
+      findsOneWidget,
+    );
     final hero = find.byWidgetPredicate(
       (widget) => widget.runtimeType.toString() == '_AboutHero',
     );
@@ -622,9 +626,8 @@ void main() {
         profileDisabledRuleIdsProvider.overrideWith2(
           (_) => _TestProfileDisabledRuleIds(const []),
         ),
-        clashConfigProvider(
-          profile.id,
-        ).overrideWithValue(const AsyncData(ClashConfig())),
+        clashConfigProvider(profile.id)
+            .overrideWithValue(const AsyncData(ClashConfig())),
       ],
     );
 
@@ -694,9 +697,8 @@ void main() {
           ),
           clashConfigProvider(profile.id).overrideWithValue(AsyncData(config)),
           scriptOutboundsProvider(profile.id).overrideWithValue(scripted),
-          profileMatchTargetProvider(
-            profile.id,
-          ).overrideWithValue(const AsyncData('Final')),
+          profileMatchTargetProvider(profile.id)
+              .overrideWithValue(const AsyncData('Final')),
         ],
       );
       await tester.pumpWidget(
@@ -981,9 +983,8 @@ void main() {
         profileDisabledRuleIdsProvider.overrideWith2(
           (_) => _TestProfileDisabledRuleIds(const []),
         ),
-        clashConfigProvider(
-          profile.id,
-        ).overrideWithValue(const AsyncData(ClashConfig())),
+        clashConfigProvider(profile.id)
+            .overrideWithValue(const AsyncData(ClashConfig())),
       ],
     );
 
@@ -1031,9 +1032,8 @@ void main() {
         profileDisabledRuleIdsProvider.overrideWith2(
           (_) => _TestProfileDisabledRuleIds(const [2]),
         ),
-        clashConfigProvider(
-          profile.id,
-        ).overrideWithValue(const AsyncData(ClashConfig())),
+        clashConfigProvider(profile.id)
+            .overrideWithValue(const AsyncData(ClashConfig())),
       ],
     );
 

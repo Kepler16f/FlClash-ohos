@@ -124,7 +124,7 @@
   "systemProxy": "시스템 프록시",
   "safeMode": "안전 모드",
   "safeModeAppTitle": "{appName} (안전 모드)",
-  "project": "프로젝트",
+  "project": "원본 프로젝트",
   "core": "코어",
   "tabAnimation": "탭 애니메이션",
   "desc": "ClashMeta 기반의 멀티 플랫폼 프록시 클라이언트로, 간편하게 사용할 수 있으며 오픈 소스이고 광고가 없습니다.",
@@ -269,7 +269,7 @@
   "proxyGroup": "프록시 그룹",
   "go": "이동",
   "externalLink": "외부 링크",
-  "otherContributors": "기타 기여자",
+  "otherContributors": "원본 프로젝트 기타 기여자",
   "appIconDesign": "앱 아이콘 디자인",
   "autoCloseConnections": "연결 자동 종료",
   "onlyStatisticsProxy": "프록시 트래픽만 집계",
@@ -278,6 +278,7 @@
   "sidebar": "사이드바",
   "backgroundBlur": "배경 흐림",
   "liquidGlass": "Liquid Glass",
+  "immersiveLight": "몰입형 라이트",
   "keepAliveIntervalDesc": "TCP 킵얼라이브 간격",
   "entries": "개 항목",
   "local": "로컬",
@@ -1235,5 +1236,8 @@
   "selectHttpRequestHint": "요청, 응답, 소요 시간이 여기에 표시됩니다",
   "httpConditionShows": "요청 {count}개로 좁혀집니다",
   "httpConditionValuesIn": "현재 요청의 {field}",
-  "httpConditionTip": "같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다."
+  "httpConditionTip": "같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다.",
+  "harmonyOsPortProject": "HarmonyOS 포팅 프로젝트",
+  "portDevelopers": "포팅 개발자",
+  "harmonyOsPortDevelopment": "HarmonyOS 포팅 개발"
 }

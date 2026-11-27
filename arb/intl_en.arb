@@ -124,7 +124,7 @@
   "systemProxy": "System proxy",
   "safeMode": "Safe mode",
   "safeModeAppTitle": "{appName} (Safe mode)",
-  "project": "Project",
+  "project": "Upstream project",
   "core": "Core",
   "tabAnimation": "Tab animation",
   "desc": "A multi-platform proxy client based on ClashMeta, simple and easy to use, open-source and ad-free.",
@@ -318,7 +318,7 @@
   "proxyGroup": "Proxy group",
   "go": "Go",
   "externalLink": "External link",
-  "otherContributors": "Other contributors",
+  "otherContributors": "Other upstream contributors",
   "appIconDesign": "App icon design",
   "autoCloseConnections": "Auto close connections",
   "onlyStatisticsProxy": "Only count proxy traffic",
@@ -327,6 +327,7 @@
   "sidebar": "Sidebar",
   "backgroundBlur": "Background blur",
   "liquidGlass": "Liquid Glass",
+  "immersiveLight": "Immersive Light",
   "keepAliveIntervalDesc": "TCP keep-alive interval",
   "entries": " entries",
   "local": "Local",
@@ -1421,5 +1422,8 @@
       }
     }
   },
-  "httpConditionTip": "Conditions on one field match any of them, on different fields all."
+  "httpConditionTip": "Conditions on one field match any of them, on different fields all.",
+  "harmonyOsPortProject": "HarmonyOS port project",
+  "portDevelopers": "Port developers",
+  "harmonyOsPortDevelopment": "HarmonyOS port development"
 }

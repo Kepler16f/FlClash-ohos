@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -405,7 +406,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get project => 'Проект';
+  String get project => 'Исходный проект';
 
   @override
   String get core => 'Ядро';
@@ -874,7 +875,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get externalLink => 'Внешняя ссылка';
 
   @override
-  String get otherContributors => 'Другие участники';
+  String get otherContributors => 'Другие участники исходного проекта';
 
   @override
   String get appIconDesign => 'Дизайн значка приложения';
@@ -899,6 +900,9 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get liquidGlass => 'Жидкое стекло';
+
+  @override
+  String get immersiveLight => 'Иммерсивный свет';
 
   @override
   String get keepAliveIntervalDesc => 'Интервал TCP keep-alive';
@@ -4285,4 +4289,13 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Условия по одному полю объединяются через «или», по разным полям — через «и».';
+
+  @override
+  String get harmonyOsPortProject => 'Порт для HarmonyOS';
+
+  @override
+  String get portDevelopers => 'Разработчики порта';
+
+  @override
+  String get harmonyOsPortDevelopment => 'Разработка порта для HarmonyOS';
 }

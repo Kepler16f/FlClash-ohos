@@ -861,7 +861,7 @@ abstract class AppLocalizations {
   /// No description provided for @project.
   ///
   /// In en, this message translates to:
-  /// **'Project'**
+  /// **'Upstream project'**
   String get project;
 
   /// No description provided for @core.
@@ -1731,7 +1731,7 @@ abstract class AppLocalizations {
   /// No description provided for @otherContributors.
   ///
   /// In en, this message translates to:
-  /// **'Other contributors'**
+  /// **'Other upstream contributors'**
   String get otherContributors;
 
   /// No description provided for @appIconDesign.
@@ -1781,6 +1781,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Liquid Glass'**
   String get liquidGlass;
+
+  /// No description provided for @immersiveLight.
+  ///
+  /// In en, this message translates to:
+  /// **'Immersive Light'**
+  String get immersiveLight;
 
   /// No description provided for @keepAliveIntervalDesc.
   ///
@@ -7529,6 +7535,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Conditions on one field match any of them, on different fields all.'**
   String get httpConditionTip;
+
+  /// No description provided for @harmonyOsPortProject.
+  ///
+  /// In en, this message translates to:
+  /// **'HarmonyOS port project'**
+  String get harmonyOsPortProject;
+
+  /// No description provided for @portDevelopers.
+  ///
+  /// In en, this message translates to:
+  /// **'Port developers'**
+  String get portDevelopers;
+
+  /// No description provided for @harmonyOsPortDevelopment.
+  ///
+  /// In en, this message translates to:
+  /// **'HarmonyOS port development'**
+  String get harmonyOsPortDevelopment;
 }
 
 class _AppLocalizationsDelegate

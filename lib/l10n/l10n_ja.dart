@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -393,7 +394,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get project => 'プロジェクト';
+  String get project => '上流プロジェクト';
 
   @override
   String get core => 'コア';
@@ -847,7 +848,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get externalLink => '外部リンク';
 
   @override
-  String get otherContributors => 'その他の貢献者';
+  String get otherContributors => '上流プロジェクトのその他の貢献者';
 
   @override
   String get appIconDesign => 'アプリアイコンのデザイン';
@@ -872,6 +873,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get liquidGlass => 'リキッドグラス';
+
+  @override
+  String get immersiveLight => 'イマーシブライト';
 
   @override
   String get keepAliveIntervalDesc => 'TCPキープアライブ間隔';
@@ -4083,4 +4087,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get httpConditionTip => '同じフィールドの条件はいずれか一つ、異なるフィールドの条件はすべてに一致します。';
+
+  @override
+  String get harmonyOsPortProject => 'HarmonyOS 移植プロジェクト';
+
+  @override
+  String get portDevelopers => '移植開発者';
+
+  @override
+  String get harmonyOsPortDevelopment => 'HarmonyOS 移植開発';
 }

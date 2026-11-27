@@ -124,7 +124,7 @@
   "systemProxy": "系统代理",
   "safeMode": "安全模式",
   "safeModeAppTitle": "{appName}（安全模式）",
-  "project": "项目",
+  "project": "上游原项目",
   "core": "内核",
   "tabAnimation": "选项卡动画",
   "desc": "基于ClashMeta的多平台代理客户端，简单易用，开源无广告。",
@@ -269,7 +269,7 @@
   "proxyGroup": "策略组",
   "go": "前往",
   "externalLink": "外部链接",
-  "otherContributors": "其他贡献者",
+  "otherContributors": "上游原项目其他贡献者",
   "appIconDesign": "应用图标设计",
   "autoCloseConnections": "自动关闭连接",
   "onlyStatisticsProxy": "仅统计代理流量",
@@ -278,6 +278,7 @@
   "sidebar": "侧边栏",
   "backgroundBlur": "背景模糊",
   "liquidGlass": "液态玻璃",
+  "immersiveLight": "沉浸光感",
   "keepAliveIntervalDesc": "TCP保持活动间隔",
   "entries": "个条目",
   "local": "本地",
@@ -1235,5 +1236,8 @@
   "selectHttpRequestHint": "这里会显示它的请求、响应和耗时",
   "httpConditionShows": "将筛出 {count} 个请求",
   "httpConditionValuesIn": "当前请求里的{field}",
-  "httpConditionTip": "同一字段的条件满足其一即可，不同字段的都要满足。"
+  "httpConditionTip": "同一字段的条件满足其一即可，不同字段的都要满足。",
+  "harmonyOsPortProject": "HarmonyOS移植项目",
+  "portDevelopers": "移植开发者",
+  "harmonyOsPortDevelopment": "HarmonyOS 移植开发"
 }

@@ -124,7 +124,7 @@
   "systemProxy": "Proxy del sistema",
   "safeMode": "Modo seguro",
   "safeModeAppTitle": "{appName} (Modo seguro)",
-  "project": "Proyecto",
+  "project": "Proyecto original",
   "core": "Núcleo",
   "tabAnimation": "Animación de pestañas",
   "desc": "Un cliente proxy multiplataforma basado en ClashMeta, sencillo de usar, de código abierto y sin anuncios.",
@@ -269,7 +269,7 @@
   "proxyGroup": "Grupo de proxies",
   "go": "Ir",
   "externalLink": "Enlace externo",
-  "otherContributors": "Otros colaboradores",
+  "otherContributors": "Otros colaboradores del proyecto original",
   "appIconDesign": "Diseño del icono de la app",
   "autoCloseConnections": "Cerrar conexiones automáticamente",
   "onlyStatisticsProxy": "Contar solo el tráfico del proxy",
@@ -278,6 +278,7 @@
   "sidebar": "Barra lateral",
   "backgroundBlur": "Desenfoque de fondo",
   "liquidGlass": "Liquid Glass",
+  "immersiveLight": "Luz inmersiva",
   "keepAliveIntervalDesc": "Intervalo de keep-alive TCP",
   "entries": " entradas",
   "local": "Local",
@@ -1235,5 +1236,8 @@
   "selectHttpRequestHint": "Aquí aparecerán su solicitud, su respuesta y sus tiempos",
   "httpConditionShows": "Solicitudes mostradas: {count}",
   "httpConditionValuesIn": "{field} en la lista",
-  "httpConditionTip": "Las condiciones de un mismo campo se cumplen con una de ellas; las de campos distintos, todas."
+  "httpConditionTip": "Las condiciones de un mismo campo se cumplen con una de ellas; las de campos distintos, todas.",
+  "harmonyOsPortProject": "Proyecto de portabilidad a HarmonyOS",
+  "portDevelopers": "Desarrolladores del port",
+  "harmonyOsPortDevelopment": "Desarrollo del port para HarmonyOS"
 }

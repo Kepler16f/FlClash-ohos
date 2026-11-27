@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -391,7 +392,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get project => '项目';
+  String get project => '上游原项目';
 
   @override
   String get core => '内核';
@@ -843,7 +844,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get externalLink => '外部链接';
 
   @override
-  String get otherContributors => '其他贡献者';
+  String get otherContributors => '上游原项目其他贡献者';
 
   @override
   String get appIconDesign => '应用图标设计';
@@ -868,6 +869,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get liquidGlass => '液态玻璃';
+
+  @override
+  String get immersiveLight => '沉浸光感';
 
   @override
   String get keepAliveIntervalDesc => 'TCP保持活动间隔';
@@ -4036,4 +4040,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get httpConditionTip => '同一字段的条件满足其一即可，不同字段的都要满足。';
+
+  @override
+  String get harmonyOsPortProject => 'HarmonyOS移植项目';
+
+  @override
+  String get portDevelopers => '移植开发者';
+
+  @override
+  String get harmonyOsPortDevelopment => 'HarmonyOS 移植开发';
 }

@@ -45,6 +45,21 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
     return core != 0 ? core : build.compareTo(other.build);
   }
 
+  int? get _ohosRevision {
+    if (prerelease.length == 1) {
+      final match = _ohosHyphen.firstMatch(prerelease.first);
+      if (match != null) return int.parse(match[1]!);
+    }
+    if (prerelease.length == 2 &&
+        prerelease.first == 'ohos' &&
+        _numeric.hasMatch(prerelease[1])) {
+      return int.parse(prerelease[1]);
+    }
+    return null;
+  }
+
+  bool get _isOhosReleaseLine => prerelease.isEmpty || _ohosRevision != null;
+
   int comparePrecedence(ReleaseVersion other) {
     for (final (a, b) in [
       (major, other.major),
@@ -53,8 +68,11 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
     ]) {
       if (a != b) return a.compareTo(b);
     }
-    if (prerelease.isEmpty || other.prerelease.isEmpty) {
-      return other.prerelease.length.sign - prerelease.length.sign;
+    if (_isOhosReleaseLine && other._isOhosReleaseLine) {
+      return (_ohosRevision ?? 0).compareTo(other._ohosRevision ?? 0);
+    }
+    if (_isOhosReleaseLine != other._isOhosReleaseLine) {
+      return _isOhosReleaseLine ? 1 : -1;
     }
     for (var i = 0; i < prerelease.length && i < other.prerelease.length; i++) {
       final order = _compareIdentifier(prerelease[i], other.prerelease[i]);
@@ -76,6 +94,7 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
 }
 
 final _numeric = RegExp(r'^\d+$');
+final _ohosHyphen = RegExp(r'^ohos-(\d+)$');
 
 int _compareIdentifier(String a, String b) {
   final numberA = _numeric.hasMatch(a) ? BigInt.parse(a) : null;

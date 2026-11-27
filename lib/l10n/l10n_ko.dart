@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'l10n.dart';
 
 // ignore_for_file: type=lint
@@ -392,7 +393,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get project => '프로젝트';
+  String get project => '원본 프로젝트';
 
   @override
   String get core => '코어';
@@ -847,7 +848,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get externalLink => '외부 링크';
 
   @override
-  String get otherContributors => '기타 기여자';
+  String get otherContributors => '원본 프로젝트 기타 기여자';
 
   @override
   String get appIconDesign => '앱 아이콘 디자인';
@@ -872,6 +873,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get liquidGlass => 'Liquid Glass';
+
+  @override
+  String get immersiveLight => '몰입형 라이트';
 
   @override
   String get keepAliveIntervalDesc => 'TCP 킵얼라이브 간격';
@@ -4161,4 +4165,13 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get httpConditionTip =>
       '같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다.';
+
+  @override
+  String get harmonyOsPortProject => 'HarmonyOS 포팅 프로젝트';
+
+  @override
+  String get portDevelopers => '포팅 개발자';
+
+  @override
+  String get harmonyOsPortDevelopment => 'HarmonyOS 포팅 개발';
 }

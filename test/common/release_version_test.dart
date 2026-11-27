@@ -29,6 +29,13 @@ void main() {
       expect(_v('v1.2.0-pre.2+1').comparePrecedence(_v('v1.2.0-pre.2')), 0);
     });
 
+    test('orders ohos revisions numerically above their base release', () {
+      expect(_v('v0.9.5-pre.1'), lessThan(_v('v0.9.5')));
+      expect(_v('v0.9.5'), lessThan(_v('v0.9.5-ohos-2')));
+      expect(_v('v0.9.5-ohos-2'), lessThan(_v('v0.9.5-ohos-10')));
+      expect(_v('v0.9.5-ohos-10'), lessThan(_v('v0.9.6-pre.1')));
+    });
+
     test('orders rs prereleases the same way', () {
       expect(_v('v1.2.0-rs.2'), lessThan(_v('v1.2.0-rs.10')));
       expect(_v('v1.2.0-rs.2+1'), greaterThan(_v('v1.2.0-rs.2')));

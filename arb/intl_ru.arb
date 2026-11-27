@@ -124,7 +124,7 @@
   "systemProxy": "Системный прокси",
   "safeMode": "Безопасный режим",
   "safeModeAppTitle": "{appName} (Безопасный режим)",
-  "project": "Проект",
+  "project": "Исходный проект",
   "core": "Ядро",
   "tabAnimation": "Анимация вкладок",
   "desc": "Многоплатформенный прокси-клиент на основе ClashMeta: простой и удобный, с открытым исходным кодом и без рекламы.",
@@ -269,7 +269,7 @@
   "proxyGroup": "Группа прокси",
   "go": "Перейти",
   "externalLink": "Внешняя ссылка",
-  "otherContributors": "Другие участники",
+  "otherContributors": "Другие участники исходного проекта",
   "appIconDesign": "Дизайн значка приложения",
   "autoCloseConnections": "Автозакрытие соединений",
   "onlyStatisticsProxy": "Учитывать только трафик прокси",
@@ -278,6 +278,7 @@
   "sidebar": "Боковая панель",
   "backgroundBlur": "Размытие фона",
   "liquidGlass": "Жидкое стекло",
+  "immersiveLight": "Иммерсивный свет",
   "keepAliveIntervalDesc": "Интервал TCP keep-alive",
   "entries": " записей",
   "local": "Локально",
@@ -1235,5 +1236,8 @@
   "selectHttpRequestHint": "Здесь появятся запрос, ответ и время",
   "httpConditionShows": "Останется запросов: {count}",
   "httpConditionValuesIn": "{field} в списке",
-  "httpConditionTip": "Условия по одному полю объединяются через «или», по разным полям — через «и»."
+  "httpConditionTip": "Условия по одному полю объединяются через «или», по разным полям — через «и».",
+  "harmonyOsPortProject": "Порт для HarmonyOS",
+  "portDevelopers": "Разработчики порта",
+  "harmonyOsPortDevelopment": "Разработка порта для HarmonyOS"
 }

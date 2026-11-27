@@ -13,8 +13,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class Contributor {
   final String avatar;
   final String name;
+  final String? url;
 
-  const Contributor({required this.avatar, required this.name});
+  const Contributor({required this.avatar, required this.name, this.url});
 }
 
 class AboutView extends ConsumerWidget {
@@ -23,6 +24,14 @@ class AboutView extends ConsumerWidget {
   static const _contributors = [
     Contributor(avatar: 'assets/images/avatar/june2.jpg', name: 'June2'),
     Contributor(avatar: 'assets/images/avatar/arue.jpg', name: 'Arue'),
+  ];
+
+  static const _portDevelopers = [
+    Contributor(
+      avatar: 'assets/images/avatar/kepler16f.png',
+      name: 'Kepler16f',
+      url: 'https://github.com/Kepler16f',
+    ),
   ];
 
   Future<void> _checkUpdate(BuildContext context, WidgetRef ref) async {
@@ -54,6 +63,35 @@ class AboutView extends ConsumerWidget {
       onTap: () {
         dialogs.openUrl(url);
       },
+    );
+  }
+
+  Widget _buildContributorItem(
+    BuildContext context, {
+    required Contributor contributor,
+    required String subtitle,
+  }) {
+    final url = contributor.url;
+    return ListItem(
+      leading: Container(
+        width: 40,
+        height: 40,
+        foregroundDecoration: BoxDecoration(
+          shape: BoxShape.circle,
+          image: DecorationImage(
+            image: AssetImage(contributor.avatar),
+            fit: BoxFit.cover,
+          ),
+        ),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: context.colorScheme.primaryContainer,
+        ),
+      ),
+      title: Text(contributor.name),
+      subtitle: Text(subtitle),
+      trailing: url != null ? const GlyphIcon(AppGlyphs.openExternal) : null,
+      onTap: url != null ? () => dialogs.openUrl(url) : null,
     );
   }
 
@@ -122,6 +160,12 @@ class AboutView extends ConsumerWidget {
               _buildLinkItem(
                 glyph: AppGlyphs.code,
                 title: appLocalizations.project,
+                url: 'https://github.com/$upstreamRepository',
+                label: 'github.com/$upstreamRepository',
+              ),
+              _buildLinkItem(
+                glyph: AppGlyphs.code,
+                title: appLocalizations.harmonyOsPortProject,
                 url: 'https://github.com/$repository',
                 label: 'github.com/$repository',
               ),
@@ -131,36 +175,27 @@ class AboutView extends ConsumerWidget {
                 url: 'https://github.com/chen08209/Clash.Meta/tree/FlClash',
                 label: 'github.com/chen08209/Clash.Meta',
               ),
-              _buildLinkItem(
-                glyph: AppGlyphs.send,
-                title: 'Telegram',
-                url: 'https://t.me/FlClash',
-                label: 't.me/FlClash',
-              ),
             ],
           ),
           generateSection(
             title: appLocalizations.otherContributors,
             items: [
               for (final contributor in _contributors)
-                ListItem(
-                  leading: Container(
-                    width: 40,
-                    height: 40,
-                    foregroundDecoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      image: DecorationImage(
-                        image: AssetImage(contributor.avatar),
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: context.colorScheme.primaryContainer,
-                    ),
-                  ),
-                  title: Text(contributor.name),
-                  subtitle: Text(appLocalizations.appIconDesign),
+                _buildContributorItem(
+                  context,
+                  contributor: contributor,
+                  subtitle: appLocalizations.appIconDesign,
+                ),
+            ],
+          ),
+          generateSection(
+            title: appLocalizations.portDevelopers,
+            items: [
+              for (final developer in _portDevelopers)
+                _buildContributorItem(
+                  context,
+                  contributor: developer,
+                  subtitle: appLocalizations.harmonyOsPortDevelopment,
                 ),
             ],
           ),
