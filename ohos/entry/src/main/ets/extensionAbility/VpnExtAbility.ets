@@ -2,18 +2,20 @@ import { vpnExtension, VpnExtensionAbility, connection } from '@kit.NetworkKit'
 import { Want } from '@kit.AbilityKit'
 import { rpc } from '@kit.IPCKit'
 import { deviceInfo } from '@kit.BasicServicesKit'
-import { setEventListener, invokeMethod, startTUN, stopTun, forceGC, updateDns, quickSetup } from 'core'
+import { setEventListener, invokeMethod, startTUN, stopTun, forceGC, updateDns, resetNetwork, quickSetup } from 'core'
 import { AccessControlMode, VpnOptions } from '../models/State'
 import { ChunkedSender, ChunkedReader } from '../utils/Rpc'
 import AbilityConstant from '@ohos.app.ability.AbilityConstant'
 import NetworkManager from '../managers/NetworkManager'
 
-const IPV4_ADDRESS = '172.19.0.1/30'
+const IPV4_ADDRESS = '198.18.0.1/30'
 const IPV6_ADDRESS = 'fdfe:dcba:9876::1/126'
-const DNS = '172.19.0.2'
+const DNS = '198.18.0.2'
 const DNS6 = 'fdfe:dcba:9876::2'
 const NET_ANY = '0.0.0.0'
 const NET_ANY6 = '::'
+const DEFAULT_OHOS_MTU = 1500
+const MAX_OHOS_MTU = 1500
 
 export enum RPCType {
   invokeMethod,
@@ -131,21 +133,29 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     }
   }
 
+  private resolveMtu(mtu: number): number {
+    if (mtu <= 0 || mtu > MAX_OHOS_MTU) {
+      return DEFAULT_OHOS_MTU
+    }
+    return mtu
+  }
+
   private toVpnConfig(options: VpnOptions, vpnId?: string): vpnExtension.VpnConfig {
+    const routeAll = options.routeAddress.length === 0
     const ipv4RouteAddress = options.routeAddress.filter((it) => !it.includes(':'))
     const ipv6RouteAddress = options.routeAddress.filter((it) => it.includes(':'))
 
     const addresses: vpnExtension.LinkAddress[] = [this.toLinkAddress(IPV4_ADDRESS, 1)]
-    const routes: vpnExtension.RouteInfo[] = ipv4RouteAddress.length > 0
-      ? ipv4RouteAddress.map((it) => this.toRouteInfo(it, 1))
-      : [this.toRouteInfo(`${NET_ANY}/0`, 1)]
+    const routes: vpnExtension.RouteInfo[] = routeAll
+      ? [this.toRouteInfo(`${NET_ANY}/0`, 1)]
+      : ipv4RouteAddress.map((it) => this.toRouteInfo(it, 1))
     const dnsAddresses: string[] = [DNS]
 
     if (options.ipv6) {
       addresses.push(this.toLinkAddress(IPV6_ADDRESS, 2))
-      routes.push(...(ipv6RouteAddress.length > 0
-        ? ipv6RouteAddress.map((it) => this.toRouteInfo(it, 2))
-        : [this.toRouteInfo(`${NET_ANY6}/0`, 2)]))
+      routes.push(...(routeAll
+        ? [this.toRouteInfo(`${NET_ANY6}/0`, 2)]
+        : ipv6RouteAddress.map((it) => this.toRouteInfo(it, 2))))
       dnsAddresses.push(DNS6)
     }
 
@@ -153,10 +163,10 @@ export default class VpnExtAbility extends VpnExtensionAbility {
       addresses,
       routes,
       dnsAddresses,
-      mtu: options.mtu > 0 ? options.mtu : 9000,
+      mtu: this.resolveMtu(options.mtu),
       isIPv4Accepted: true,
       isIPv6Accepted: options.ipv6,
-      isBlocking: !options.allowBypass,
+      isBlocking: false,
     }
     if (vpnId) config.vpnId = vpnId
 
@@ -208,8 +218,14 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   }
 
   private resolveUid(protocol: number, source: string, target: string): number {
-    return deviceInfo.sdkApiVersion >= 23 ?
-      connection.getConnectOwnerUidSync(protocol, this.toNetAddress(source), this.toNetAddress(target)) : -1
+    if (deviceInfo.sdkApiVersion < 23) {
+      return -1
+    }
+    try {
+      return connection.getConnectOwnerUidSync(protocol, this.toNetAddress(source), this.toNetAddress(target))
+    } catch (_err) {
+      return -1
+    }
   }
 
   private sendCallback(remote: rpc.RemoteObject, data: string): void {
@@ -238,8 +254,9 @@ export default class VpnExtAbility extends VpnExtensionAbility {
 
   handleStartService(vpnOptions: VpnOptions, runTime: number, remote: rpc.RemoteObject): void {
     if (vpnOptions.enable) {
+      const mtu = this.resolveMtu(vpnOptions.mtu)
       this.vpnConnection?.generateVpnId().then((vpnId: string) => {
-        const vpnConfig = this.toVpnConfig(vpnOptions)
+        const vpnConfig = this.toVpnConfig(vpnOptions, vpnId)
         return this.vpnConnection?.create(vpnConfig).then((fd: number) => startTUN(
           (socketFd: number): Promise<void> => this.protect(socketFd),
           (protocol: number, source: string, target: string): number => this.resolveUid(protocol, source, target),
@@ -248,7 +265,7 @@ export default class VpnExtAbility extends VpnExtensionAbility {
           this.toTunAddress(vpnOptions),
           this.toTunDns(vpnOptions),
           JSON.stringify({
-            mtu: vpnOptions.mtu > 0 ? vpnOptions.mtu : 9000,
+            mtu,
             'congestion-controller': vpnOptions.congestionController ?? '',
           }),
         )).then((started: boolean) => {
@@ -257,7 +274,7 @@ export default class VpnExtAbility extends VpnExtensionAbility {
             throw new Error('Core rejected the TUN file descriptor')
           }
           this.vpnId = vpnId
-          this.networkManager?.subscribe(updateDns)
+          this.networkManager?.subscribe(updateDns, resetNetwork)
           this.runTime = runTime !== 0 ? runTime : Date.now()
         })
       }).catch((err: Error) => {
@@ -267,20 +284,23 @@ export default class VpnExtAbility extends VpnExtensionAbility {
       })
     } else {
       this.vpnId = undefined
-      this.networkManager?.subscribe(updateDns)
+      this.networkManager?.subscribe(updateDns, resetNetwork)
       this.runTime = runTime !== 0 ? runTime : Date.now()
       this.sendResult(remote, this.runTime)
     }
   }
 
   handleStopService(remote: rpc.RemoteObject): void {
-    (this.vpnId ? stopTun() : Promise.resolve()).then(() => {
-      this.vpnConnection?.destroy().then(() => {
-        this.vpnId = undefined
-        this.networkManager?.unsubscribe()
-        this.runTime = 0
-        this.sendResult(remote, this.runTime)
+    (this.vpnId ? stopTun() : Promise.resolve()).catch(() => {
+    }).then(() => {
+      return this.vpnConnection?.destroy().catch(() => {
       })
+    }).finally(() => {
+      this.vpnId = undefined
+      this.networkManager?.unsubscribe().catch(() => {
+      })
+      this.runTime = 0
+      this.sendResult(remote, this.runTime)
     })
   }
 

@@ -1,81 +1,241 @@
 import { connection } from '@kit.NetworkKit'
 import { Network } from '../models/Network'
 
+const DNS_UPDATE_DELAY_MS: number = 200
+
 export default class NetworkManager {
-  private netConnection: connection.NetConnection
+  private netConnection: connection.NetConnection | null = null
   private networkMap: Map<number, Network> = new Map<number, Network>()
   private preDnsList: string[] = []
-
-  constructor() {
-    this.netConnection = connection.createNetConnection()
-  }
+  private lastActiveNetId: number | null = null
+  private updateTimer: number = -1
+  private onDnsUpdate: ((s: string) => void) | null = null
+  private onNetworkChanged: (() => void) | null = null
 
   private asSocketAddressText(address: connection.NetAddress, port: number): string {
-    if (address.family === 2) {
+    if (address.family === 2 || address.address.includes(':')) {
       return `[${address.address}]:${port}`
     }
     return `${address.address}:${port}`
   }
 
-  private handleNetworkUpdate(callback: (s: string) => void): void {
-    const best = Array.from(this.networkMap.values()).reduce((previousValue: Network, currentValue: Network) => {
-      return Math.max(-1, ...currentValue.bearerTypes) > Math.max(-1, ...previousValue.bearerTypes) ? currentValue : previousValue
-    }, new Network())
-    const dnsList = best.dnses.map((address: connection.NetAddress) => this.asSocketAddressText(address, 53))
-    if (dnsList.length === this.preDnsList.length && dnsList.every((dns: string, i: number) => dns === this.preDnsList[i])) return
-    this.preDnsList = dnsList
-    callback(Array.from(new Set(dnsList)).join(','))
+  private bearerPriority(bearerTypes: connection.NetBearType[]): number {
+    if (bearerTypes.length === 0) {
+      return -1
+    }
+    if (bearerTypes.includes(connection.NetBearType.BEARER_VPN)) {
+      return -1
+    }
+    let best: number = 20
+    for (const bearer of bearerTypes) {
+      let rank: number = 20
+      if (bearer === connection.NetBearType.BEARER_WIFI) {
+        rank = 0
+      } else if (bearer === connection.NetBearType.BEARER_ETHERNET) {
+        rank = 1
+      } else if (bearer === connection.NetBearType.BEARER_BLUETOOTH) {
+        rank = 3
+      } else if (bearer === connection.NetBearType.BEARER_CELLULAR) {
+        rank = 4
+      }
+      if (rank < best) {
+        best = rank
+      }
+    }
+    return best
   }
 
-  subscribe(callback: (s: string) => void): Promise<void> {
-    return new Promise((resolve, reject) => {
-      this.netConnection.on('netAvailable', (netHandle: connection.NetHandle) => {
+  private seedNetwork(netHandle: connection.NetHandle): void {
+    const netId = netHandle?.netId
+    if (!netId) {
+      return
+    }
+    let network = this.networkMap.get(netId)
+    if (!network) {
+      network = new Network()
+      this.networkMap.set(netId, network)
+    }
+    try {
+      const cap = connection.getNetCapabilitiesSync(netHandle)
+      if (cap?.bearerTypes) {
+        network.bearerTypes = cap.bearerTypes
+      }
+    } catch (_err) {
+    }
+    try {
+      const props = connection.getConnectionPropertiesSync(netHandle)
+      if (props?.dnses) {
+        network.dnses = props.dnses
+      }
+    } catch (_err) {
+    }
+  }
+
+  private seedExistingNetworks(): void {
+    try {
+      const nets = connection.getAllNetsSync()
+      for (const netHandle of nets) {
+        this.seedNetwork(netHandle)
+      }
+    } catch (_err) {
+    }
+  }
+
+  private clearTimer(): void {
+    if (this.updateTimer !== -1) {
+      clearTimeout(this.updateTimer)
+      this.updateTimer = -1
+    }
+  }
+
+  private scheduleUpdate(): void {
+    this.clearTimer()
+    this.updateTimer = setTimeout(() => {
+      this.updateTimer = -1
+      this.flushNetworkUpdate()
+    }, DNS_UPDATE_DELAY_MS)
+  }
+
+  private flushNetworkUpdate(): void {
+    const callback = this.onDnsUpdate
+    if (!callback) {
+      return
+    }
+    let bestNetId: number | null = null
+    let bestNetwork: Network | null = null
+    let bestRank: number = Number.MAX_SAFE_INTEGER
+
+    const netIds: number[] = Array.from(this.networkMap.keys())
+    for (let i = 0; i < netIds.length; i++) {
+      const netId: number = netIds[i]
+      const network: Network | undefined = this.networkMap.get(netId)
+      if (!network) {
+        continue
+      }
+      const rank: number = this.bearerPriority(network.bearerTypes)
+      if (rank < 0) {
+        continue
+      }
+      const isBetter: boolean =
+        bestNetwork === null ||
+        rank < bestRank ||
+        (rank === bestRank && network.dnses.length > 0 && bestNetwork.dnses.length === 0) ||
+        (rank === bestRank && netId === this.lastActiveNetId && bestNetId !== this.lastActiveNetId &&
+          (network.dnses.length > 0 || bestNetwork.dnses.length === 0))
+      if (isBetter) {
+        bestRank = rank
+        bestNetId = netId
+        bestNetwork = network
+      }
+    }
+
+    if (bestNetId !== null) {
+      if (this.lastActiveNetId !== null && this.lastActiveNetId !== bestNetId) {
+        this.onNetworkChanged?.()
+      }
+      this.lastActiveNetId = bestNetId
+    }
+
+    const rawDnses: connection.NetAddress[] = bestNetwork !== null ? bestNetwork.dnses : []
+    const dnsList: string[] = Array.from(
+      new Set(
+        rawDnses
+          .filter((address: connection.NetAddress) => Boolean(address?.address))
+          .map((address: connection.NetAddress) => this.asSocketAddressText(address, 53))
+      )
+    )
+    if (bestNetId !== null && dnsList.length === 0) {
+      return
+    }
+    if (dnsList.length === this.preDnsList.length && dnsList.every((dns: string, i: number) => dns === this.preDnsList[i])) {
+      return
+    }
+    this.preDnsList = dnsList
+    callback(dnsList.join(','))
+  }
+
+  subscribe(callback: (s: string) => void, onNetworkChanged?: () => void): Promise<void> {
+    return this.unsubscribe().catch(() => {
+    }).then(() => new Promise<void>((resolve, reject) => {
+      this.onDnsUpdate = callback
+      this.onNetworkChanged = onNetworkChanged ?? null
+      this.networkMap.clear()
+      this.preDnsList = []
+      this.lastActiveNetId = null
+
+      const netConnection = connection.createNetConnection()
+      this.netConnection = netConnection
+
+      netConnection.on('netAvailable', (netHandle: connection.NetHandle) => {
         if (netHandle?.netId) {
-          this.networkMap.set(netHandle.netId, new Network())
-          this.handleNetworkUpdate(callback)
+          this.seedNetwork(netHandle)
+          this.scheduleUpdate()
         }
       })
 
-      this.netConnection.on('netCapabilitiesChange', (netCapabilityInfo: connection.NetCapabilityInfo) => {
+      netConnection.on('netCapabilitiesChange', (netCapabilityInfo: connection.NetCapabilityInfo) => {
         const netId = netCapabilityInfo?.netHandle?.netId
         const bearerTypes = netCapabilityInfo?.netCap?.bearerTypes
         if (netId && bearerTypes) {
-          const network = this.networkMap.get(netId)
-          if (network) network.bearerTypes = bearerTypes
-          this.handleNetworkUpdate(callback)
+          let network = this.networkMap.get(netId)
+          if (!network) {
+            network = new Network()
+            this.networkMap.set(netId, network)
+          }
+          network.bearerTypes = bearerTypes
+          this.scheduleUpdate()
         }
       })
 
-      this.netConnection.on('netConnectionPropertiesChange', (netConnectionPropertyInfo: connection.NetConnectionPropertyInfo) => {
+      netConnection.on('netConnectionPropertiesChange', (netConnectionPropertyInfo: connection.NetConnectionPropertyInfo) => {
         const netId = netConnectionPropertyInfo?.netHandle?.netId
         const dnses = netConnectionPropertyInfo?.connectionProperties?.dnses
         if (netId && dnses) {
-          const network = this.networkMap.get(netId)
-          if (network) network.dnses = dnses
-          this.handleNetworkUpdate(callback)
+          let network = this.networkMap.get(netId)
+          if (!network) {
+            network = new Network()
+            this.networkMap.set(netId, network)
+          }
+          network.dnses = dnses
+          this.scheduleUpdate()
         }
       })
 
-      this.netConnection.on('netLost', (netHandle: connection.NetHandle) => {
+      netConnection.on('netLost', (netHandle: connection.NetHandle) => {
         if (netHandle?.netId) {
           this.networkMap.delete(netHandle.netId)
-          this.handleNetworkUpdate(callback)
+          this.scheduleUpdate()
         }
       })
 
-      this.netConnection.register((err: Error) => {
-        if(err) {
+      this.seedExistingNetworks()
+
+      netConnection.register((err: Error) => {
+        if (err) {
+          this.netConnection = null
           reject(err)
         } else {
+          this.flushNetworkUpdate()
           resolve()
         }
       })
-    })
+    }))
   }
 
   unsubscribe(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      this.netConnection.unregister((err: Error) => {
+    this.clearTimer()
+    this.onDnsUpdate = null
+    this.onNetworkChanged = null
+    this.networkMap.clear()
+    this.preDnsList = []
+    this.lastActiveNetId = null
+    const active = this.netConnection
+    this.netConnection = null
+    if (!active) {
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve, reject) => {
+      active.unregister((err: Error) => {
         if (err) {
           reject(err)
         } else {
