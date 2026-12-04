@@ -179,6 +179,35 @@ class Preferences {
     await sharedPreferencesIns?.setString(bootRecordKey, json.encode(record));
   }
 
+  Future<Map<String, String>> getOhosPackages() async {
+    try {
+      final sharedPreferencesIns = await _store.value;
+      final raw = sharedPreferencesIns?.getString(ohosPackagesKey);
+      if (raw == null) {
+        return const {};
+      }
+      final decoded = json.decode(raw);
+      if (decoded is! Map) {
+        return const {};
+      }
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> saveOhosPackages(Map<String, String> packages) async {
+    final sharedPreferencesIns = await _store.value;
+    await sharedPreferencesIns?.setString(
+      ohosPackagesKey,
+      json.encode(packages),
+    );
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.clear();

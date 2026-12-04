@@ -10,11 +10,83 @@ class SystemAction extends _$SystemAction {
   void build() {}
 
   Future<List<Package>> getPackages() async {
+    if (system.isOhos) {
+      final accessControl = ref.read(vpnSettingProvider).accessControlProps;
+      return loadOhosPackages([
+        ...accessControl.acceptList,
+        ...accessControl.rejectList,
+      ]);
+    }
     final packages = await app?.getPackages() ?? [];
     if (!listEquals(packages, ref.read(packagesProvider))) {
       ref.read(packagesProvider.notifier).value = packages;
     }
     return ref.read(packagesProvider);
+  }
+
+  List<Package> _ohosPackageListOf(Map<String, String> entries) {
+    return [
+      for (final entry in entries.entries)
+        Package(
+          packageName: entry.key,
+          label: entry.value.isNotEmpty ? entry.value : entry.key,
+          system: false,
+          internet: true,
+          lastUpdateTime: 0,
+        ),
+    ]..sort((a, b) => a.packageName.compareTo(b.packageName));
+  }
+
+  Future<List<Package>> loadOhosPackages([
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    final saved = await preferences.getOhosPackages();
+    final merged = <String, String>{
+      for (final package in ref.read(packagesProvider))
+        package.packageName: package.label,
+      ...saved,
+    };
+    for (final name in extraPackageNames) {
+      if (name.isNotEmpty) {
+        merged.putIfAbsent(name, () => name);
+      }
+    }
+    final packages = _ohosPackageListOf(merged);
+    if (!listEquals(packages, ref.read(packagesProvider))) {
+      ref.read(packagesProvider.notifier).value = packages;
+    }
+    return ref.read(packagesProvider);
+  }
+
+  Future<List<Package>> pickOhosPackages([
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    final picked = await app?.getPackages() ?? [];
+    if (picked.isEmpty) {
+      return const [];
+    }
+    final saved = await preferences.getOhosPackages();
+    final merged = <String, String>{
+      for (final package in ref.read(packagesProvider))
+        package.packageName: package.label,
+      ...saved,
+    };
+    for (final name in extraPackageNames) {
+      if (name.isNotEmpty) {
+        merged.putIfAbsent(name, () => name);
+      }
+    }
+    for (final package in picked) {
+      merged[package.packageName] = package.label.isNotEmpty
+          ? package.label
+          : package.packageName;
+    }
+    await preferences.saveOhosPackages(merged);
+    final packages = _ohosPackageListOf(merged);
+    if (!listEquals(packages, ref.read(packagesProvider))) {
+      ref.read(packagesProvider.notifier).value = packages;
+    }
+    return picked;
   }
 
   Future<List<String>> getChinaPackageNames() async {

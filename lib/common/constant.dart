@@ -137,6 +137,7 @@ const configKey = 'config';
 const systemDnsRecordKey = 'system_dns_record';
 const bootRecordKey = 'boot_record';
 const appliedConfigMd5Key = 'applied_config_md5';
+const ohosPackagesKey = 'ohos_packages';
 const repository = 'Kepler16f/FlClash-ohos';
 const upstreamRepository = 'chen08209/FlClash';
 const maxMobileWidth = 600;

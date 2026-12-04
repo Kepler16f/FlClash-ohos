@@ -13,7 +13,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class AccessView extends ConsumerStatefulWidget {
-  const AccessView({super.key});
+  const AccessView({super.key, this.isOhos});
+
+  final bool? isOhos;
 
   @override
   ConsumerState<AccessView> createState() => _AccessViewState();
@@ -24,6 +26,8 @@ class _AccessViewState extends ConsumerState<AccessView>
   late List<String> _pinedList;
   bool _installedAppsPermissionGranted = true;
   late bool _loaded = ref.read(packagesProvider).isNotEmpty;
+
+  bool get _isOhos => widget.isOhos ?? system.isOhos;
 
   @override
   void initState() {
@@ -52,8 +56,17 @@ class _AccessViewState extends ConsumerState<AccessView>
     }
   }
 
+  List<String> _knownOhosPackageNames() {
+    final state = ref.read(accessControlStateProvider);
+    return [...state.acceptList, ...state.rejectList];
+  }
+
   Future<void> _loadPackages() async {
     final action = ref.read(systemActionProvider.notifier);
+    if (_isOhos) {
+      await action.loadOhosPackages(_knownOhosPackageNames());
+      return;
+    }
     await action.getPackages();
     final granted = await action.isInstalledAppsPermissionGranted();
     if (!mounted || granted == _installedAppsPermissionGranted) {
@@ -62,6 +75,23 @@ class _AccessViewState extends ConsumerState<AccessView>
     setState(() {
       _installedAppsPermissionGranted = granted;
     });
+  }
+
+  Future<void> _handlePickOhosPackages() async {
+    final picked = await ref
+        .read(systemActionProvider.notifier)
+        .pickOhosPackages(_knownOhosPackageNames());
+    if (picked.isEmpty || !mounted) {
+      return;
+    }
+    _update((state) {
+      final next = {
+        ...state.currentList,
+        for (final package in picked) package.packageName,
+      };
+      return state.copyWithNewList(next.toList());
+    });
+    _pinList();
   }
 
   Future<void> _handleGrantInstalledAppsPermission() async {
@@ -226,6 +256,11 @@ class _AccessViewState extends ConsumerState<AccessView>
       ref
           .read(accessControlStateProvider.notifier)
           .update((state) => state.copyWithNewList(list));
+      if (_isOhos) {
+        await ref
+            .read(systemActionProvider.notifier)
+            .loadOhosPackages(_knownOhosPackageNames());
+      }
     });
   }
 
@@ -304,11 +339,18 @@ class _AccessViewState extends ConsumerState<AccessView>
         glyph: AppGlyphs.moreCircle,
         label: appLocalizations.action,
         subItems: [
-          PopupMenuItem(
-            glyph: AppGlyphs.sparkle,
-            label: appLocalizations.intelligentSelected,
-            onPressed: _intelligentSelected,
-          ),
+          if (_isOhos)
+            PopupMenuItem(
+              glyph: AppGlyphs.add,
+              label: appLocalizations.add,
+              onPressed: _handlePickOhosPackages,
+            )
+          else
+            PopupMenuItem(
+              glyph: AppGlyphs.sparkle,
+              label: appLocalizations.intelligentSelected,
+              onPressed: _intelligentSelected,
+            ),
           PopupMenuItem(
             glyph: AppGlyphs.copy,
             label: appLocalizations.clipboardExport,
@@ -335,6 +377,14 @@ class _AccessViewState extends ConsumerState<AccessView>
       nullStatus: NullStatus(
         label: context.appLocalizations.noData,
         illustration: NullStatusIllustration.apps,
+        action: _isOhos
+            ? TonalButton(
+                size: TonalButtonSize.bar,
+                glyph: AppGlyphs.add,
+                label: context.appLocalizations.add,
+                onPressed: _handlePickOhosPackages,
+              )
+            : null,
       ),
       child: _PackageList(packages: packages, onSelected: _handleSelected),
     );
@@ -397,6 +447,13 @@ class _AccessViewState extends ConsumerState<AccessView>
             allValueList: viewPackageNames.toList(),
           )
         : null;
+    final addAction = _isOhos && accessControl.enable
+        ? IconButtonData(
+            glyph: AppGlyphs.add,
+            tooltip: context.appLocalizations.add,
+            onPressed: _handlePickOhosPackages,
+          )
+        : null;
     final saved = _withSortedList(
       ref.watch(vpnSettingProvider.select((state) => state.accessControlProps)),
     );
@@ -425,7 +482,7 @@ class _AccessViewState extends ConsumerState<AccessView>
                 tooltip: context.appLocalizations.save,
               )
             : null,
-        iconActions: [?selectAllAction],
+        iconActions: [?addAction, ?selectAllAction],
         menuItems: _buildMenuItems(context, accessControl),
         body: needsInstalledAppsPermission
             ? _buildInstalledAppsPermissionStatus()
