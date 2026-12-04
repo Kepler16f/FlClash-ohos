@@ -522,7 +522,7 @@ class VpnSections extends ConsumerWidget {
             if (!system.isOhos) const BypassDomainItem(),
             const AllowBypassItem(),
             const Ipv6Item(),
-            const DNSHijackingItem(),
+            if (!system.isOhos) const DNSHijackingItem(),
           ],
           footer: [
             if (!system.isOhos && authenticationEnable)

@@ -1,7 +1,7 @@
 name: fl_clash
 description: A HarmonyOS NEXT proxy client based on ClashMeta, simple and easy to use, open-source and ad-free.
 publish_to: 'none'
-version: 0.9.5-ohos-2+2026112702
+version: 0.9.5-ohos-3+2026120401
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'

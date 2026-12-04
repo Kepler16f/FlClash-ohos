@@ -1,5 +1,37 @@
+diff --git a/adapter/outbound/socks5.go b/adapter/outbound/socks5.go
+index 7f3f111..9f4834c 100644
+--- a/adapter/outbound/socks5.go
++++ b/adapter/outbound/socks5.go
+@@ -139,7 +139,13 @@ func (ss *Socks5) ListenPacketContext(ctx context.Context, metadata *C.Metadata)
+ 		bindUDPAddr.IP = serverAddr.IP
+ 	}
+ 
+-	pc, err := ss.dialer.ListenPacket(ctx, "udp", "", bindUDPAddr.AddrPort())
++	udpNetwork := "udp"
++	if addr := bindUDPAddr.AddrPort().Addr().Unmap(); addr.Is4() {
++		udpNetwork = "udp4"
++	} else if addr.Is6() {
++		udpNetwork = "udp6"
++	}
++	pc, err := ss.dialer.ListenPacket(ctx, udpNetwork, "", bindUDPAddr.AddrPort())
+ 	if err != nil {
+ 		return
+ 	}
+diff --git a/component/keepalive/tcp_keepalive.go b/component/keepalive/tcp_keepalive.go
+index 349f465..ce5bd39 100644
+--- a/component/keepalive/tcp_keepalive.go
++++ b/component/keepalive/tcp_keepalive.go
+@@ -31,7 +31,7 @@ func KeepAliveInterval() time.Duration {
+ }
+ 
+ func SetDisableKeepAlive(disable bool) {
+-	if runtime.GOOS == "android" {
++	if runtime.GOOS == "android" || runtime.GOOS == "openharmony" {
+ 		setDisableKeepAlive(true)
+ 	} else {
+ 		setDisableKeepAlive(disable)
 diff --git a/constant/features/android.go b/constant/features/android.go
-index 0000000..1111111 100644
+index c1174f0..005a32f 100644
 --- a/constant/features/android.go
 +++ b/constant/features/android.go
 @@ -1,4 +1,4 @@
@@ -9,7 +41,7 @@ index 0000000..1111111 100644
  package features
  
 diff --git a/constant/features/android_stub.go b/constant/features/android_stub.go
-index 0000000..1111111 100644
+index 282493e..7d4815b 100644
 --- a/constant/features/android_stub.go
 +++ b/constant/features/android_stub.go
 @@ -1,4 +1,4 @@
@@ -20,7 +52,7 @@ index 0000000..1111111 100644
  
 diff --git a/dns/patch_openharmony.go b/dns/patch_openharmony.go
 new file mode 100644
-index 0000000..1111111
+index 0000000..f7771d8
 --- /dev/null
 +++ b/dns/patch_openharmony.go
 @@ -0,0 +1,37 @@
@@ -62,7 +94,7 @@ index 0000000..1111111
 +	}
 +}
 diff --git a/dns/system_common.go b/dns/system_common.go
-index 0000000..1111111 100644
+index 78c4a86..599138d 100644
 --- a/dns/system_common.go
 +++ b/dns/system_common.go
 @@ -1,4 +1,4 @@
@@ -71,3 +103,41 @@ index 0000000..1111111 100644
  
  package dns
  
+diff --git a/transport/tuic/common/dial.go b/transport/tuic/common/dial.go
+index a0d4139..4451e9d 100644
+--- a/transport/tuic/common/dial.go
++++ b/transport/tuic/common/dial.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"net"
+ 	"net/netip"
++	"runtime"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/component/dialer"
+@@ -22,6 +23,10 @@ type DialQuicOption struct {
+ }
+ 
+ func DialQuic(ctx context.Context, address string, opts []dialer.Option, pDialer PacketDialer, tlsConf *tls.Config, conf *quic.Config, option DialQuicOption) (net.PacketConn, *quic.Conn, error) {
++	if runtime.GOOS == "openharmony" && conf != nil && conf.DisablePathMTUDiscovery {
++		conf = conf.Clone()
++		conf.DisablePathMTUDiscovery = false
++	}
+ 	d := dialer.NewDialer(
+ 		dialer.WithOptions(opts...),
+ 		dialer.WithNetDialer(dialer.NetDialerFunc(func(ctx context.Context, network, address string) (net.Conn, error) {
+@@ -30,7 +35,13 @@ func DialQuic(ctx context.Context, address string, opts []dialer.Option, pDialer
+ 				return nil, err
+ 			}
+ 			udpAddr := net.UDPAddrFromAddrPort(addrPort)
+-			packetConn, err := pDialer.ListenPacket(ctx, "udp", "", udpAddr.AddrPort())
++			udpNetwork := "udp"
++			if addr := addrPort.Addr().Unmap(); addr.Is4() {
++				udpNetwork = "udp4"
++			} else if addr.Is6() {
++				udpNetwork = "udp6"
++			}
++			packetConn, err := pDialer.ListenPacket(ctx, udpNetwork, "", udpAddr.AddrPort())
+ 			if err != nil {
+ 				return nil, err
+ 			}

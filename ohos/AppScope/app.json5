@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.follow.clash",
     "vendor": "example",
-    "versionCode": 2026112702,
-    "versionName": "0.9.5-ohos-2",
+    "versionCode": 2026120401,
+    "versionName": "0.9.5-ohos-3",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

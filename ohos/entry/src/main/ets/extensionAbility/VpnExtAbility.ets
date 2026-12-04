@@ -14,9 +14,10 @@ const DNS = '198.18.0.2'
 const DNS6 = 'fdfe:dcba:9876::2'
 const NET_ANY = '0.0.0.0'
 const NET_ANY6 = '::'
-const DEFAULT_TUN_MTU = 9000
+const DEFAULT_TUN_MTU = 1400
+const UPSTREAM_DEFAULT_TUN_MTU = 9000
 const MIN_TUN_MTU = 1280
-const MAX_TUN_MTU = 65535
+const MAX_TUN_MTU = 1500
 
 export enum RPCType {
   invokeMethod,
@@ -141,7 +142,7 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   }
 
   private resolveMtu(mtu: number): number {
-    if (mtu <= 0) {
+    if (mtu <= 0 || mtu === UPSTREAM_DEFAULT_TUN_MTU) {
       return DEFAULT_TUN_MTU
     }
     return Math.min(Math.max(mtu, MIN_TUN_MTU), MAX_TUN_MTU)
@@ -196,15 +197,8 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     return addresses.join(',')
   }
 
-  private toTunDns(options: VpnOptions): string {
-    if (options.dnsHijacking) {
-      return NET_ANY
-    }
-    const dns = [DNS]
-    if (options.ipv6) {
-      dns.push(DNS6)
-    }
-    return dns.join(',')
+  private toTunDns(): string {
+    return NET_ANY
   }
 
   private toNetAddress(addr: string): connection.NetAddress {
@@ -292,7 +286,7 @@ export default class VpnExtAbility extends VpnExtensionAbility {
         fd,
         vpnOptions.stack,
         this.toTunAddress(vpnOptions),
-        this.toTunDns(vpnOptions),
+        this.toTunDns(),
         JSON.stringify({
           mtu,
           'congestion-controller': vpnOptions.congestionController ?? '',
