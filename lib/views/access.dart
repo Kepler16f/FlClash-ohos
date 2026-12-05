@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -91,6 +92,71 @@ class _AccessViewState extends ConsumerState<AccessView>
       };
       return state.copyWithNewList(next.toList());
     });
+    _pinList();
+  }
+
+  Future<void> _handleManageOhosPackages() async {
+    final appLocalizations = context.appLocalizations;
+    final sortedEntries = await ref
+        .read(systemActionProvider.notifier)
+        .getOhosPackageMap(_knownOhosPackageNames());
+    if (!mounted) {
+      return;
+    }
+    final page = MapEditView(
+      title: appLocalizations.manageApps,
+      description: appLocalizations.manageAppsDesc,
+      entries: sortedEntries,
+      keyLabel: appLocalizations.packageName,
+      valueLabel: appLocalizations.name,
+      keyMaxLength: TextInputLimits.proxyName,
+      valueMaxLength: TextInputLimits.proxyName,
+      titleBuilder: (item) => Text(
+        item.value.isNotEmpty ? item.value : item.key,
+      ),
+      subtitleBuilder: (item) => Text(item.key),
+    );
+    final result = await sheetNavigatorOf(context).push<Object?>(
+      context.isMobileView
+          ? CardPageRoute(builder: (_) => page)
+          : FadePageRoute(builder: (_) => page),
+    );
+    if (result is! Map || !mounted) {
+      return;
+    }
+    final next = <String, String>{};
+    for (final entry in result.entries) {
+      final key = entry.key.toString().trim();
+      if (key.isEmpty) {
+        continue;
+      }
+      final value = entry.value.toString().trim();
+      next[key] = value.isNotEmpty ? value : key;
+    }
+    final removedPackageNames = sortedEntries.keys.toSet().difference(
+      next.keys.toSet(),
+    );
+    if (removedPackageNames.isNotEmpty) {
+      AccessControlProps prune(AccessControlProps props) => props.copyWith(
+        acceptList: props.acceptList
+            .where((item) => !removedPackageNames.contains(item))
+            .toList(),
+        rejectList: props.rejectList
+            .where((item) => !removedPackageNames.contains(item))
+            .toList(),
+      );
+      ref.read(accessControlStateProvider.notifier).update(prune);
+      ref
+          .read(vpnSettingProvider.notifier)
+          .update(
+            (state) => state.copyWith(
+              accessControlProps: prune(state.accessControlProps),
+            ),
+          );
+    }
+    await ref
+        .read(systemActionProvider.notifier)
+        .saveOhosPackages(next, _knownOhosPackageNames());
     _pinList();
   }
 
@@ -335,6 +401,13 @@ class _AccessViewState extends ConsumerState<AccessView>
           ),
         ],
       ),
+      if (_isOhos)
+        PopupMenuItem(
+          glyph: AppGlyphs.appsList,
+          label: appLocalizations.manageApps,
+          section: const PopupMenuSection(),
+          onPressed: _handleManageOhosPackages,
+        ),
       PopupMenuItem(
         glyph: AppGlyphs.moreCircle,
         label: appLocalizations.action,
@@ -683,7 +756,11 @@ class PackageListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListItem.checkbox(
-      leading: PackageIcon(packageName: package.packageName, size: 48),
+      leading: PackageIcon(
+        packageName: package.packageName,
+        size: 48,
+        fallback: _PackageIconFallback(label: package.label),
+      ),
       title: Text(
         package.label,
         style: const TextStyle(overflow: TextOverflow.ellipsis),
@@ -696,6 +773,47 @@ class PackageListItem extends StatelessWidget {
       ),
       value: value,
       onChanged: onChanged,
+    );
+  }
+}
+
+class _PackageIconFallback extends StatelessWidget {
+  final String label;
+
+  const _PackageIconFallback({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = monogramMark(label);
+    final body = (48 * appIconBodies.linux).roundToDouble();
+    if (mark.isNotEmpty) {
+      return Center(
+        child: InsetWell(
+          size: body,
+          label: mark,
+          padding: const EdgeInsets.all(6),
+          style: AppTextStyle.title3.of(context, emphasized: true),
+        ),
+      );
+    }
+    final colorScheme = context.colorScheme;
+    return Center(
+      child: SizedBox.square(
+        dimension: body,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: SurfaceLevel.inset.colorOf(colorScheme),
+            shape: AppShape.all(AppCorner.fit(body)),
+          ),
+          child: Center(
+            child: GlyphIcon(
+              AppGlyphs.appsList,
+              size: 20,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

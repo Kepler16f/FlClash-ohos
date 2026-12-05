@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -51,6 +52,73 @@ class _TestSystemAction extends SystemAction {
   List<Package> grantedPackages = const [];
   Error? chinaPackagesError;
   List<String> chinaPackages = const [];
+  Map<String, String> ohosPackageMap = {};
+  List<Package> pickedOhosPackages = const [];
+
+  @override
+  Future<Map<String, String>> getOhosPackageMap([
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    final merged = <String, String>{...ohosPackageMap};
+    for (final name in extraPackageNames) {
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty) {
+        merged.putIfAbsent(trimmed, () => trimmed);
+      }
+    }
+    return Map<String, String>.fromEntries(
+      merged.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+  }
+
+  List<Package> _syncOhosList(
+    Map<String, String> map,
+    Iterable<String> extraPackageNames,
+  ) {
+    final merged = <String, String>{...map};
+    for (final name in extraPackageNames) {
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty) {
+        merged.putIfAbsent(trimmed, () => trimmed);
+      }
+    }
+    final packages = [
+      for (final entry in merged.entries)
+        _package(
+          entry.key,
+          label: entry.value.isNotEmpty ? entry.value : entry.key,
+        ),
+    ]..sort((a, b) => a.packageName.compareTo(b.packageName));
+    ref.read(packagesProvider.notifier).value = packages;
+    return packages;
+  }
+
+  @override
+  Future<List<Package>> loadOhosPackages([
+    Iterable<String> extraPackageNames = const [],
+  ]) async => _syncOhosList(ohosPackageMap, extraPackageNames);
+
+  @override
+  Future<List<Package>> pickOhosPackages([
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    for (final package in pickedOhosPackages) {
+      ohosPackageMap[package.packageName] = package.label.isNotEmpty
+          ? package.label
+          : package.packageName;
+    }
+    _syncOhosList(ohosPackageMap, extraPackageNames);
+    return pickedOhosPackages;
+  }
+
+  @override
+  Future<List<Package>> saveOhosPackages(
+    Map<String, String> entries, [
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    ohosPackageMap = Map<String, String>.from(entries);
+    return _syncOhosList(ohosPackageMap, extraPackageNames);
+  }
 
   @override
   Future<List<String>> getChinaPackageNames() async {
@@ -116,7 +184,7 @@ void main() {
         .copyWith(accessControlProps: props);
   }
 
-  Future<void> pumpAccessView(WidgetTester tester) async {
+  Future<void> pumpAccessView(WidgetTester tester, {bool? isOhos}) async {
     tester.view.physicalSize = const Size(1400, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -128,7 +196,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TestApp(child: AccessView()),
+        child: TestApp(child: AccessView(isOhos: isOhos)),
       ),
     );
     await tester.pump();
@@ -832,5 +900,115 @@ void main() {
     expect(rebuilt, [PackageListItem]);
 
     await teardownView(tester);
+  });
+
+  group('ohos package icons and management', () {
+    testWidgets('renders monogram fallback when no package icon exists', (
+      tester,
+    ) async {
+      container.dispose();
+      systemAction = _TestSystemAction()
+        ..ohosPackageMap = {
+          'com.example.wechat': '微信',
+          'com.example.blank': '   ',
+        };
+      container = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          systemActionProvider.overrideWith(() => systemAction),
+          packageIconSourceProvider.overrideWithValue(null),
+        ],
+      );
+      globalState.container = container;
+      seedAccessControl(const AccessControlProps(enable: true));
+
+      await pumpAccessView(tester, isOhos: true);
+
+      expect(
+        find.descendant(
+          of: find.byType(InsetWell),
+          matching: find.text('微'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(PackageIcon),
+          matching: find.byGlyph(AppGlyphs.appsList),
+        ),
+        findsOneWidget,
+      );
+
+      await teardownView(tester);
+    });
+
+    testWidgets(
+      'manages saved ohos packages and prunes deleted apps from lists',
+      (tester) async {
+        systemAction.ohosPackageMap = {
+          'com.example.browser': 'Browser',
+          'com.example.chat': 'Chat',
+        };
+        seedAccessControl(
+          const AccessControlProps(
+            enable: true,
+            rejectList: ['com.example.browser', 'com.example.chat'],
+          ),
+        );
+
+        await pumpAccessView(tester, isOhos: true);
+        final l10n = currentAppLocalizations;
+
+        await openBarMenu(tester);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PopupMenu),
+            matching: find.text(l10n.manageApps),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(MapEditView), findsOneWidget);
+
+        await tester.tap(find.byTooltip(l10n.add));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PopupMenu),
+            matching: find.text(l10n.add),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.packageName), findsOneWidget);
+        expect(find.text(l10n.name), findsOneWidget);
+
+        final fields = find.byType(TextFormField);
+        await tester.enterText(fields.first, 'com.example.manual');
+        await tester.enterText(fields.last, 'Manual');
+        await tester.tap(find.byTooltip(l10n.confirm));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pump();
+        await tester.tap(find.byGlyph(AppGlyphs.delete));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, l10n.delete));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip(l10n.save));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manual'), findsOneWidget);
+        expect(find.text('Browser'), findsNothing);
+        expect(container.read(accessControlStateProvider).rejectList, [
+          'com.example.chat',
+        ]);
+        expect(
+          container.read(vpnSettingProvider).accessControlProps.rejectList,
+          ['com.example.chat'],
+        );
+
+        await teardownView(tester);
+      },
+    );
   });
 }

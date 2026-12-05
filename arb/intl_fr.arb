@@ -1239,5 +1239,8 @@
   "httpConditionTip": "Les conditions d’un même champ en demandent une seule, celles de champs différents toutes.",
   "harmonyOsPortProject": "Projet de portage HarmonyOS",
   "portDevelopers": "Développeurs du portage",
-  "harmonyOsPortDevelopment": "Développement du portage HarmonyOS"
+  "harmonyOsPortDevelopment": "Développement du portage HarmonyOS",
+  "manageApps": "Gérer les applications",
+  "manageAppsDesc": "Ajoutez des applications par nom de paquet, modifiez les noms ou supprimez-les de la liste.",
+  "packageName": "Nom du paquet"
 }

@@ -1239,5 +1239,8 @@
   "httpConditionTip": "同じフィールドの条件はいずれか一つ、異なるフィールドの条件はすべてに一致します。",
   "harmonyOsPortProject": "HarmonyOS 移植プロジェクト",
   "portDevelopers": "移植開発者",
-  "harmonyOsPortDevelopment": "HarmonyOS 移植開発"
+  "harmonyOsPortDevelopment": "HarmonyOS 移植開発",
+  "manageApps": "アプリを管理",
+  "manageAppsDesc": "パッケージ名でアプリを追加したり、表示名を編集したり、一覧から削除したりします。",
+  "packageName": "パッケージ名"
 }

@@ -18,6 +18,8 @@ class MapEditView extends ConsumerStatefulWidget {
   final Map<String, String> entries;
   final Widget Function(MapEntry<String, String> item) titleBuilder;
   final Widget Function(MapEntry<String, String> item)? subtitleBuilder;
+  final String? keyLabel;
+  final String? valueLabel;
   final int? keyMaxLength;
   final int? valueMaxLength;
 
@@ -28,6 +30,8 @@ class MapEditView extends ConsumerStatefulWidget {
     required this.entries,
     required this.titleBuilder,
     this.subtitleBuilder,
+    this.keyLabel,
+    this.valueLabel,
     this.keyMaxLength,
     this.valueMaxLength,
   });
@@ -69,6 +73,8 @@ class _MapEditViewState extends EditViewState<MapEditView, _Entry> {
       context,
       entry: entry,
       existingKeys: entries.map(idOf).toSet(),
+      keyLabel: widget.keyLabel,
+      valueLabel: widget.valueLabel,
       keyMaxLength: widget.keyMaxLength,
       valueMaxLength: widget.valueMaxLength,
     );
@@ -95,6 +101,8 @@ Future<MapEntry<String, String>?> showMapEntryForm(
   BuildContext context, {
   MapEntry<String, String>? entry,
   required Set<String> existingKeys,
+  String? keyLabel,
+  String? valueLabel,
   int? keyMaxLength,
   int? valueMaxLength,
   bool ignoreKeyCase = false,
@@ -104,6 +112,8 @@ Future<MapEntry<String, String>?> showMapEntryForm(
     builder: (_) => _MapEntryForm(
       entry: entry,
       existingKeys: existingKeys,
+      keyLabel: keyLabel,
+      valueLabel: valueLabel,
       keyMaxLength: keyMaxLength,
       valueMaxLength: valueMaxLength,
       ignoreKeyCase: ignoreKeyCase,
@@ -116,6 +126,8 @@ enum _MapEntryField { key, value }
 class _MapEntryForm extends StatefulWidget {
   final _Entry? entry;
   final Set<String> existingKeys;
+  final String? keyLabel;
+  final String? valueLabel;
   final int? keyMaxLength;
   final int? valueMaxLength;
   final bool ignoreKeyCase;
@@ -123,6 +135,8 @@ class _MapEntryForm extends StatefulWidget {
   const _MapEntryForm({
     required this.entry,
     required this.existingKeys,
+    required this.keyLabel,
+    required this.valueLabel,
     required this.keyMaxLength,
     required this.valueMaxLength,
     required this.ignoreKeyCase,
@@ -138,9 +152,9 @@ class _MapEntryFormState extends State<_MapEntryForm> {
   late final TextEditingController _valueController;
   bool _attempted = false;
 
-  String get _keyLabel => context.appLocalizations.key;
+  String get _keyLabel => widget.keyLabel ?? context.appLocalizations.key;
 
-  String get _valueLabel => context.appLocalizations.value;
+  String get _valueLabel => widget.valueLabel ?? context.appLocalizations.value;
 
   @override
   void initState() {

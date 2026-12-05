@@ -136,6 +136,18 @@ class _ImagePlaceholder extends StatelessWidget {
   }
 }
 
+final _monogramLetter = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// Returns the first letter or digit in [name] uppercased, or its first
+/// character when none matches.
+String monogramMark(String name) {
+  final letter = _monogramLetter.firstMatch(name)?.group(0);
+  if (letter != null) {
+    return letter.toUpperCase();
+  }
+  return name.characters.firstOrNull ?? '';
+}
+
 /// Stands for a proxy group without an icon: the first letter or digit of
 /// its name, past any leading emoji the name already shows.
 class GroupMonogram extends StatelessWidget {
@@ -143,21 +155,11 @@ class GroupMonogram extends StatelessWidget {
 
   const GroupMonogram(this.name, {super.key});
 
-  static final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
-
-  String get _mark {
-    final letter = _letter.firstMatch(name)?.group(0);
-    if (letter != null) {
-      return letter.toUpperCase();
-    }
-    return name.characters.firstOrNull ?? '';
-  }
-
   @override
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final size = iconTheme.size ?? 24;
-    final mark = _mark;
+    final mark = monogramMark(name);
     if (mark.isEmpty) {
       return const _ImagePlaceholder();
     }
@@ -383,8 +385,14 @@ class _ImageCacheWidgetState extends State<ImageCacheWidget> {
 class PackageIcon extends ConsumerStatefulWidget {
   final String packageName;
   final double size;
+  final Widget? fallback;
 
-  const PackageIcon({super.key, required this.packageName, required this.size});
+  const PackageIcon({
+    super.key,
+    required this.packageName,
+    required this.size,
+    this.fallback,
+  });
 
   @override
   ConsumerState<PackageIcon> createState() => _PackageIconState();
@@ -392,25 +400,50 @@ class PackageIcon extends ConsumerStatefulWidget {
 
 class _PackageIconState extends ConsumerState<PackageIcon>
     with _PackageIconLoader<PackageIcon> {
+  var _holdsRoom = false;
+
   @override
   String packageNameOf(PackageIcon widget) => widget.packageName;
 
   @override
   (ImageProvider?, Future<ImageProvider?>?) lookUp(String packageName) {
     final source = ref.read(packageIconSourceProvider);
-    return (
-      source?.getCachedPackageIcon(packageName),
-      source?.getPackageIcon(packageName),
-    );
+    final cached = source?.getCachedPackageIcon(packageName);
+    final hasCached = source?.hasCachedPackageIcon(packageName) ?? false;
+    final load = cached == null && !hasCached
+        ? source?.getPackageIcon(packageName)
+        : null;
+    _holdsRoom = load != null;
+    return (cached, load);
+  }
+
+  @override
+  void onLoaded(ImageProvider? loaded) {
+    if (loaded != null) {
+      _holdsRoom = false;
+      super.onLoaded(loaded);
+      return;
+    }
+    if (_holdsRoom) {
+      setState(() {
+        _holdsRoom = false;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final icon = this.icon;
-    if (icon == null) {
-      return SizedBox(width: widget.size, height: widget.size);
+    if (icon != null) {
+      return packageIconImage(icon, widget.size);
     }
-    return packageIconImage(icon, widget.size);
+    if (!_holdsRoom && widget.fallback != null) {
+      return SizedBox.square(
+        dimension: widget.size,
+        child: widget.fallback,
+      );
+    }
+    return SizedBox.square(dimension: widget.size);
   }
 }
 

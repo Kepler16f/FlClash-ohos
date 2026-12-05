@@ -39,6 +39,8 @@ abstract class AppIconSource {
 
   ImageProvider? getCachedPackageIcon(String id) => _icons[id];
 
+  bool hasCachedPackageIcon(String id) => _icons.containsKey(id);
+
   Future<ImageProvider?> getPackageIcon(String id) {
     if (_icons.containsKey(id)) {
       return Future.value(_icons[id]);

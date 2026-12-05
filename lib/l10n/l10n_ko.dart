@@ -4174,4 +4174,13 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get harmonyOsPortDevelopment => 'HarmonyOS 포팅 개발';
+
+  @override
+  String get manageApps => '앱 관리';
+
+  @override
+  String get manageAppsDesc => '패키지 이름으로 앱을 추가하거나, 이름을 수정하거나, 목록에서 삭제합니다.';
+
+  @override
+  String get packageName => '패키지 이름';
 }

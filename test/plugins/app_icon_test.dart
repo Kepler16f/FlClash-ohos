@@ -73,7 +73,9 @@ void main() {
         render: (_, _, _) => Future.error(const FileSystemException('denied')),
       );
 
+      expect(failing.hasCachedPackageIcon('/x'), isFalse);
       expect(await failing.getPackageIcon('/x'), isNull);
+      expect(failing.hasCachedPackageIcon('/x'), isTrue);
       expect(await failing.getOwnPackageIcon('/x'), isNull);
     });
   });

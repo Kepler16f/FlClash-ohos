@@ -4346,4 +4346,14 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get harmonyOsPortDevelopment => 'Desarrollo del port para HarmonyOS';
+
+  @override
+  String get manageApps => 'Gestionar aplicaciones';
+
+  @override
+  String get manageAppsDesc =>
+      'Añade aplicaciones por nombre de paquete, edita los nombres o elimínalas de la lista.';
+
+  @override
+  String get packageName => 'Nombre del paquete';
 }

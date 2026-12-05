@@ -1239,5 +1239,8 @@
   "httpConditionTip": "Условия по одному полю объединяются через «или», по разным полям — через «и».",
   "harmonyOsPortProject": "Порт для HarmonyOS",
   "portDevelopers": "Разработчики порта",
-  "harmonyOsPortDevelopment": "Разработка порта для HarmonyOS"
+  "harmonyOsPortDevelopment": "Разработка порта для HarmonyOS",
+  "manageApps": "Управление приложениями",
+  "manageAppsDesc": "Добавляйте приложения по имени пакета, меняйте названия или удаляйте их из списка.",
+  "packageName": "Имя пакета"
 }

@@ -4298,4 +4298,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get harmonyOsPortDevelopment => 'Разработка порта для HarmonyOS';
+
+  @override
+  String get manageApps => 'Управление приложениями';
+
+  @override
+  String get manageAppsDesc =>
+      'Добавляйте приложения по имени пакета, меняйте названия или удаляйте их из списка.';
+
+  @override
+  String get packageName => 'Имя пакета';
 }

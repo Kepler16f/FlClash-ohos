@@ -7553,6 +7553,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'HarmonyOS port development'**
   String get harmonyOsPortDevelopment;
+
+  /// No description provided for @manageApps.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage apps'**
+  String get manageApps;
+
+  /// No description provided for @manageAppsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Add apps by package name, edit names, or remove apps from the list.'**
+  String get manageAppsDesc;
+
+  /// No description provided for @packageName.
+  ///
+  /// In en, this message translates to:
+  /// **'Package name'**
+  String get packageName;
 }
 
 class _AppLocalizationsDelegate

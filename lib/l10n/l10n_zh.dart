@@ -4049,4 +4049,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get harmonyOsPortDevelopment => 'HarmonyOS 移植开发';
+
+  @override
+  String get manageApps => '管理应用';
+
+  @override
+  String get manageAppsDesc => '按包名添加应用、修改显示名称，或从列表中移除应用。';
+
+  @override
+  String get packageName => '包名';
 }

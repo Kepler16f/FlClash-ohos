@@ -1239,5 +1239,8 @@
   "httpConditionTip": "같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다.",
   "harmonyOsPortProject": "HarmonyOS 포팅 프로젝트",
   "portDevelopers": "포팅 개발자",
-  "harmonyOsPortDevelopment": "HarmonyOS 포팅 개발"
+  "harmonyOsPortDevelopment": "HarmonyOS 포팅 개발",
+  "manageApps": "앱 관리",
+  "manageAppsDesc": "패키지 이름으로 앱을 추가하거나, 이름을 수정하거나, 목록에서 삭제합니다.",
+  "packageName": "패키지 이름"
 }

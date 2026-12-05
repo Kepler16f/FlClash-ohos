@@ -7,6 +7,10 @@ import {
   MethodResult,
 } from '@ohos/flutter_ohos'
 import { deviceInfo } from '@kit.BasicServicesKit'
+import { bundleManager } from '@kit.AbilityKit'
+import { DrawableDescriptor } from '@kit.ArkUI'
+import { fileIo as fs } from '@kit.CoreFileKit'
+import { image } from '@kit.ImageKit'
 import { connection } from '@kit.NetworkKit'
 import { publishEvent } from '../utils/Event'
 import { openFormManager } from '../utils/Form'
@@ -17,6 +21,7 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   private parent: EntryAbility
   private channel: MethodChannel | undefined
   private netCon: connection.NetConnection | undefined
+  private ownIconTask: Promise<string> | undefined
 
   constructor(entryAbility: EntryAbility) {
     this.parent = entryAbility
@@ -82,6 +87,98 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     }
   }
 
+  private async resolveOwnPackageIcon(): Promise<string> {
+    const context = this.parent.context
+    const bundleInfo = bundleManager.getBundleInfoForSelfSync(
+      bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION,
+    )
+    const appInfo = bundleInfo.appInfo ?? context.applicationInfo
+    const bundleName = appInfo.name
+    const iconId = appInfo.iconId
+    if (!bundleName || iconId === 0) {
+      return ''
+    }
+    const cacheDir = `${context.cacheDir}/package_icons`
+    const filePath = `${cacheDir}/${bundleName}.png`
+    try {
+      if (fs.accessSync(filePath)) {
+        return filePath
+      }
+    } catch (_err) {
+    }
+
+    let pixelMap: image.PixelMap | undefined = undefined
+    let imagePacker: image.ImagePacker | undefined = undefined
+    let file: fs.File | undefined = undefined
+    try {
+      try {
+        if (!fs.accessSync(cacheDir)) {
+          fs.mkdirSync(cacheDir, true)
+        }
+      } catch (_err) {
+        fs.mkdirSync(cacheDir, true)
+      }
+      const drawable = context.resourceManager.getDrawableDescriptor(iconId) as DrawableDescriptor
+      if (!drawable) {
+        return ''
+      }
+      pixelMap = drawable.getPixelMap()
+      if (!pixelMap) {
+        return ''
+      }
+      file = fs.openSync(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
+      imagePacker = image.createImagePacker()
+      const packOpts: image.PackingOption = {
+        format: 'image/png',
+        quality: 100,
+      }
+      await imagePacker.packToFile(pixelMap, file.fd, packOpts)
+      return filePath
+    } catch (_err) {
+      try {
+        if (fs.accessSync(filePath)) {
+          fs.unlinkSync(filePath)
+        }
+      } catch (_cleanupErr) {
+      }
+      return ''
+    } finally {
+      if (file) {
+        try {
+          fs.closeSync(file.fd)
+        } catch (_err) {
+        }
+      }
+      if (imagePacker) {
+        try {
+          imagePacker.release()
+        } catch (_err) {
+        }
+      }
+      if (pixelMap) {
+        try {
+          pixelMap.release()
+        } catch (_err) {
+        }
+      }
+    }
+  }
+
+  private handleGetPackageIcon(packageName: string, result: MethodResult): void {
+    if (!packageName || packageName !== this.parent.context.applicationInfo.name) {
+      result.success('')
+      return
+    }
+    this.ownIconTask ??= this.resolveOwnPackageIcon().finally(() => {
+      this.ownIconTask = undefined
+    })
+    this.ownIconTask.then((path: string) => {
+      result.success(path)
+    }).catch(() => {
+      result.success('')
+    })
+  }
+
   onMethodCall(call: MethodCall, result: MethodResult): void {
     switch (call.method) {
       case 'getDeviceInfo': {
@@ -122,9 +219,12 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       case 'getChinaPackageNames':
         result.success('[]')
         break
-      case 'getPackageIcon':
-        result.success('')
+      case 'getPackageIcon': {
+        const args = call.args as Map<string, Object> | undefined
+        const packageName = (args?.get('packageName') as string | undefined) ?? ''
+        this.handleGetPackageIcon(packageName, result)
         break
+      }
       case 'tip':
       case 'clearDownloads':
         result.success(true)

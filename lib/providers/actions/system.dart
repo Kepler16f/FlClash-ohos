@@ -37,25 +37,48 @@ class SystemAction extends _$SystemAction {
     ]..sort((a, b) => a.packageName.compareTo(b.packageName));
   }
 
-  Future<List<Package>> loadOhosPackages([
-    Iterable<String> extraPackageNames = const [],
-  ]) async {
-    final saved = await preferences.getOhosPackages();
-    final merged = <String, String>{
-      for (final package in ref.read(packagesProvider))
-        package.packageName: package.label,
-      ...saved,
-    };
+  Map<String, String> _mergedOhosPackageMap(
+    Map<String, String> saved,
+    Iterable<String> extraPackageNames,
+  ) {
+    final merged = <String, String>{...saved};
     for (final name in extraPackageNames) {
-      if (name.isNotEmpty) {
-        merged.putIfAbsent(name, () => name);
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty) {
+        merged.putIfAbsent(trimmed, () => trimmed);
       }
     }
-    final packages = _ohosPackageListOf(merged);
+    return merged;
+  }
+
+  List<Package> _syncOhosPackages(
+    Map<String, String> saved,
+    Iterable<String> extraPackageNames,
+  ) {
+    final packages = _ohosPackageListOf(
+      _mergedOhosPackageMap(saved, extraPackageNames),
+    );
     if (!listEquals(packages, ref.read(packagesProvider))) {
       ref.read(packagesProvider.notifier).value = packages;
     }
     return ref.read(packagesProvider);
+  }
+
+  Future<Map<String, String>> getOhosPackageMap([
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    final saved = await preferences.getOhosPackages();
+    final merged = _mergedOhosPackageMap(saved, extraPackageNames);
+    return Map<String, String>.fromEntries(
+      merged.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+  }
+
+  Future<List<Package>> loadOhosPackages([
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    final saved = await preferences.getOhosPackages();
+    return _syncOhosPackages(saved, extraPackageNames);
   }
 
   Future<List<Package>> pickOhosPackages([
@@ -66,27 +89,32 @@ class SystemAction extends _$SystemAction {
       return const [];
     }
     final saved = await preferences.getOhosPackages();
-    final merged = <String, String>{
-      for (final package in ref.read(packagesProvider))
-        package.packageName: package.label,
-      ...saved,
-    };
-    for (final name in extraPackageNames) {
-      if (name.isNotEmpty) {
-        merged.putIfAbsent(name, () => name);
-      }
-    }
+    final updated = <String, String>{...saved};
     for (final package in picked) {
-      merged[package.packageName] = package.label.isNotEmpty
+      updated[package.packageName] = package.label.isNotEmpty
           ? package.label
           : package.packageName;
     }
-    await preferences.saveOhosPackages(merged);
-    final packages = _ohosPackageListOf(merged);
-    if (!listEquals(packages, ref.read(packagesProvider))) {
-      ref.read(packagesProvider.notifier).value = packages;
-    }
+    await preferences.saveOhosPackages(updated);
+    _syncOhosPackages(updated, extraPackageNames);
     return picked;
+  }
+
+  Future<List<Package>> saveOhosPackages(
+    Map<String, String> entries, [
+    Iterable<String> extraPackageNames = const [],
+  ]) async {
+    final cleaned = <String, String>{};
+    for (final entry in entries.entries) {
+      final key = entry.key.trim();
+      if (key.isEmpty) {
+        continue;
+      }
+      final label = entry.value.trim();
+      cleaned[key] = label.isNotEmpty ? label : key;
+    }
+    await preferences.saveOhosPackages(cleaned);
+    return _syncOhosPackages(cleaned, extraPackageNames);
   }
 
   Future<List<String>> getChinaPackageNames() async {

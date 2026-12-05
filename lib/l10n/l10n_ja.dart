@@ -4096,4 +4096,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get harmonyOsPortDevelopment => 'HarmonyOS 移植開発';
+
+  @override
+  String get manageApps => 'アプリを管理';
+
+  @override
+  String get manageAppsDesc => 'パッケージ名でアプリを追加したり、表示名を編集したり、一覧から削除したりします。';
+
+  @override
+  String get packageName => 'パッケージ名';
 }
