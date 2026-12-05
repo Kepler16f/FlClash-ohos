@@ -151,15 +151,16 @@ jobs:
       - name: Build HarmonyOS NEXT HAP (ohos-arm64)
         run: |
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*$//')
+          BUILD_NAME="${VERSION%%-*}"
           BUILD_NUMBER=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*[^+]*\+//')
-          echo "Building FlClash version=$VERSION build=$BUILD_NUMBER"
+          echo "Building FlClash version=$VERSION buildName=$BUILD_NAME build=$BUILD_NUMBER"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
           set +e
           flutter build hap --release --target-platform ohos-arm64 --no-codesign \
             --dart-define=APP_ENV=stable \
             --dart-define=RELEASE_TAG="v${VERSION}" \
-            --build-name="$VERSION" \
+            --build-name="$BUILD_NAME" \
             --build-number="$BUILD_NUMBER" \
             -v
           BUILD_STATUS=$?
