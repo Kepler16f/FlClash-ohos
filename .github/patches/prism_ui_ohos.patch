@@ -1,32 +1,119 @@
+diff --git a/lib/form_sheet.dart b/lib/form_sheet.dart
+index 39a581a..60ba4f8 100644
+--- a/lib/form_sheet.dart
++++ b/lib/form_sheet.dart
+@@ -1,5 +1,6 @@
+ import 'dart:async';
+ 
++import 'package:flutter/foundation.dart';
+ import 'package:flutter/widgets.dart';
+ import 'package:prism_ui/dialog.dart';
+ import 'package:prism_ui/inherited.dart';
+@@ -109,7 +110,13 @@ class _FormSheet extends StatelessWidget {
+                   color:
+                       backgroundColor ??
+                       SurfaceLevel.page.colorOf(theme.colorScheme),
+-                  shape: formSheetShape,
++                  shape: defaultTargetPlatform == TargetPlatform.ohos
++                      ? const RoundedRectangleBorder(
++                          borderRadius: BorderRadius.all(
++                            Radius.circular(AppCorner.alert),
++                          ),
++                        )
++                      : formSheetShape,
+                   clipBehavior: Clip.antiAlias,
+                   // Read below the SafeArea, which took the system insets.
+                   child: Builder(
+diff --git a/lib/page_transition.dart b/lib/page_transition.dart
+index cda43ca..702751d 100644
+--- a/lib/page_transition.dart
++++ b/lib/page_transition.dart
+@@ -755,7 +755,7 @@ class _RenderCardTransition extends RenderProxyBox {
+   }
+ 
+   final _visibleClipLayer = LayerHandle<ClipRectLayer>();
+-  final _clipLayer = LayerHandle<ClipRSuperellipseLayer>();
++  final _clipLayer = LayerHandle<ContainerLayer>();
+   final _transformLayer = LayerHandle<TransformLayer>();
+ 
+   bool get _moving =>
+@@ -996,6 +996,17 @@ class _RenderCardTransition extends RenderProxyBox {
+           insideInterior) {
+         _clipLayer.layer = null;
+         paintCard(context, offset);
++      } else if (defaultTargetPlatform == TargetPlatform.ohos) {
++        _clipLayer.layer = context.pushClipRRect(
++          needsCompositing,
++          offset,
++          card,
++          _radius.toRRect(card),
++          paintCard,
++          oldLayer: _clipLayer.layer is ClipRRectLayer
++              ? _clipLayer.layer as ClipRRectLayer
++              : null,
++        );
+       } else {
+         _clipLayer.layer = context.pushClipRSuperellipse(
+           needsCompositing,
+@@ -1003,7 +1014,9 @@ class _RenderCardTransition extends RenderProxyBox {
+           card,
+           _radius.toRSuperellipse(card),
+           paintCard,
+-          oldLayer: _clipLayer.layer,
++          oldLayer: _clipLayer.layer is ClipRSuperellipseLayer
++              ? _clipLayer.layer as ClipRSuperellipseLayer
++              : null,
+         );
+       }
+       if (covered > 0) {
+diff --git a/lib/paged_sheet.dart b/lib/paged_sheet.dart
+index 99ee738..e932955 100644
+--- a/lib/paged_sheet.dart
++++ b/lib/paged_sheet.dart
+@@ -1,5 +1,6 @@
+ import 'dart:async';
+ 
++import 'package:flutter/foundation.dart';
+ import 'package:flutter/widgets.dart';
+ import 'package:prism_ui/form_sheet.dart';
+ import 'package:prism_ui/deferred_push.dart';
+@@ -115,9 +116,13 @@ class PagedSheet extends StatelessWidget {
+     return Surface(
+       color: _sheetColorOf(context),
+       shape: type == SheetType.bottomSheet
+-          ? RoundedSuperellipseBorder(
+-              borderRadius: bottomSheetRadiusOf(context),
+-            )
++          ? (defaultTargetPlatform == TargetPlatform.ohos
++                ? RoundedRectangleBorder(
++                    borderRadius: bottomSheetRadiusOf(context),
++                  )
++                : RoundedSuperellipseBorder(
++                    borderRadius: bottomSheetRadiusOf(context),
++                  ))
+           : AppShape.none,
+       clipBehavior: Clip.antiAlias,
+       child: type == SheetType.bottomSheet
 diff --git a/lib/scaffold.dart b/lib/scaffold.dart
-index b49c952..0e06711 100644
+index b49c952..d664639 100644
 --- a/lib/scaffold.dart
 +++ b/lib/scaffold.dart
-@@ -8,6 +8,7 @@ import 'package:prism_ui/context.dart';
- import 'package:prism_ui/icons/icons.dart';
- import 'package:prism_ui/metrics.dart';
- import 'package:prism_ui/models.dart';
-+import 'package:prism_ui/shape.dart';
- import 'package:prism_ui/surface.dart';
- import 'package:prism_ui/theme_data.dart';
- import 'package:prism_ui/typography.dart';
-@@ -201,12 +202,16 @@ class PrismScaffold extends StatelessWidget {
+@@ -201,12 +201,13 @@ class PrismScaffold extends StatelessWidget {
        mainAxisSize: MainAxisSize.min,
        children: [Flexible(child: footed)],
      );
 -    return surface.hasDragHandle
 -        ? ClipRSuperellipse(
 -            borderRadius: bottomSheetRadiusOf(context),
+-            child: hugging,
+-          )
+-        : hugging;
 +    if (!surface.hasDragHandle) {
 +      return hugging;
 +    }
 +    final radius = bottomSheetRadiusOf(context);
 +    return defaultTargetPlatform == TargetPlatform.ohos
-+        ? ClipPath(
-+            clipper: ShapeBorderClipper(shape: AppShape.of(radius)),
-             child: hugging,
-           )
--        : hugging;
++        ? ClipRRect(borderRadius: radius, child: hugging)
 +        : ClipRSuperellipse(borderRadius: radius, child: hugging);
    }
  }
@@ -65,18 +152,10 @@ index a9bd271..f51b881 100644
        case TargetPlatform.linux:
        case TargetPlatform.windows:
 diff --git a/lib/snap_sheet.dart b/lib/snap_sheet.dart
-index 929c0ca..acc5c96 100644
+index 929c0ca..40595cb 100644
 --- a/lib/snap_sheet.dart
 +++ b/lib/snap_sheet.dart
-@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
- import 'package:prism_ui/context.dart';
- import 'package:prism_ui/deferred_push.dart';
- import 'package:prism_ui/scroll_behavior.dart';
-+import 'package:prism_ui/shape.dart';
- import 'package:prism_ui/surface.dart';
- 
- import 'inherited.dart';
-@@ -1070,7 +1071,7 @@ class _RenderSheetViewport extends RenderBox
+@@ -1070,7 +1070,7 @@ class _RenderSheetViewport extends RenderBox
    ValueListenable<double> _coverReach;
  
    final _layer = LayerHandle<TransformLayer>();
@@ -85,7 +164,7 @@ index 929c0ca..acc5c96 100644
    double _shown = 0;
  
    /// iOS floats a rising sheet in from the full width but leaves it floating.
-@@ -1261,14 +1262,30 @@ class _RenderSheetViewport extends RenderBox
+@@ -1261,14 +1261,30 @@ class _RenderSheetViewport extends RenderBox
        offset,
      ) {
        final card = Offset.zero & Size(size.width, foot);
@@ -99,14 +178,14 @@ index 929c0ca..acc5c96 100644
 -      );
 +      final radius = floatingSheetRadius(_display, float);
 +      if (defaultTargetPlatform == TargetPlatform.ohos) {
-+        _clipLayer.layer = context.pushClipPath(
++        _clipLayer.layer = context.pushClipRRect(
 +          needsCompositing,
 +          offset,
 +          card,
-+          AppShape.of(radius).getOuterPath(card),
++          radius.toRRect(card),
 +          (context, offset) => context.paintChild(child, offset),
-+          oldLayer: _clipLayer.layer is ClipPathLayer
-+              ? _clipLayer.layer as ClipPathLayer
++          oldLayer: _clipLayer.layer is ClipRRectLayer
++              ? _clipLayer.layer as ClipRRectLayer
 +              : null,
 +        );
 +      } else {
