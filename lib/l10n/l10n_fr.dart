@@ -4359,4 +4359,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get packageName => 'Nom du paquet';
+
+  @override
+  String get glassStyle => 'Style de matériau';
+
+  @override
+  String get immersiveControls => 'Lumière immersive des contrôles';
+
+  @override
+  String get immersiveControlsDesc =>
+      'Applique un matériau lumineux translucide aux boutons, menus, dialogues et barres flottantes (activé par défaut sur HarmonyOS 7).';
 }

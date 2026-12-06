@@ -6,6 +6,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/ohos_visual.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/font_family.dart';
@@ -708,6 +709,10 @@ class _LiquidGlassItem extends ConsumerWidget {
     final mode = ref.watch(
       themeSettingProvider.select((state) => state.liquidGlass),
     );
+    final isOhos = nativeNavigation.isActive;
+    final ohosVisual = ref.watch(ohosVisualSettingProvider);
+    final isImmersiveLight =
+        isOhos && ohosVisual.style == OhosGlassStyle.immersiveLight;
     final colorScheme = context.colorScheme;
     // Floating either way, as a docked bar stays a fill, over the list page,
     // whose rows run on under the bar where glass shows them.
@@ -719,9 +724,9 @@ class _LiquidGlassItem extends ConsumerWidget {
         selected: 1,
       ),
     );
-    return PreviewChoiceGroup<LiquidGlassMode>(
+    final choiceGroup = PreviewChoiceGroup<LiquidGlassMode>(
       info: Info(
-        label: nativeNavigation.isActive
+        label: isImmersiveLight
             ? appLocalizations.immersiveLight
             : appLocalizations.liquidGlass,
         glyph: AppGlyphs.liquidGlass,
@@ -749,6 +754,66 @@ class _LiquidGlassItem extends ConsumerWidget {
             .read(themeSettingProvider.notifier)
             .update((state) => state.copyWith(liquidGlass: value));
       },
+    );
+    if (!isOhos) {
+      return choiceGroup;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        choiceGroup,
+        Padding(
+          padding: context.listInsets.page(top: infoSectionContentGap),
+          child: generateGroup([
+            ListItem.options<OhosGlassStyle>(
+              title: Text(appLocalizations.glassStyle),
+              value: ohosVisual.style,
+              options: OhosGlassStyle.values,
+              textBuilder: (style) => switch (style) {
+                OhosGlassStyle.immersiveLight =>
+                  appLocalizations.immersiveLight,
+                OhosGlassStyle.liquidGlass => appLocalizations.liquidGlass,
+              },
+              onChanged: (value) {
+                ref
+                    .read(ohosVisualSettingProvider.notifier)
+                    .update((state) => state.copyWith(style: value));
+                if (value == OhosGlassStyle.liquidGlass &&
+                    mode == LiquidGlassMode.none) {
+                  ref
+                      .read(themeSettingProvider.notifier)
+                      .update(
+                        (state) =>
+                            state.copyWith(liquidGlass: LiquidGlassMode.standard),
+                      );
+                }
+              },
+            ),
+            if (isImmersiveLight)
+              ListItem.toggle(
+                title: Text(appLocalizations.immersiveControls),
+                subtitle: Text(appLocalizations.immersiveControlsDesc),
+                value: ohosVisual.immersiveControls,
+                onChanged: (value) {
+                  ref
+                      .read(ohosVisualSettingProvider.notifier)
+                      .update(
+                        (state) => state.copyWith(immersiveControls: value),
+                      );
+                  if (value && mode == LiquidGlassMode.none) {
+                    ref
+                        .read(themeSettingProvider.notifier)
+                        .update(
+                          (state) => state.copyWith(
+                            liquidGlass: LiquidGlassMode.standard,
+                          ),
+                        );
+                  }
+                },
+              ),
+          ]),
+        ),
+      ],
     );
   }
 }

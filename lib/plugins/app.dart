@@ -130,6 +130,48 @@ class App extends AppIconSource {
   Future<String?> loadIconFile(String id) =>
       methodChannel.invokeMethod<String>('getPackageIcon', {'packageName': id});
 
+  Future<Map<String, DateTime>> getFileModifiedTimes(
+    Iterable<String> paths,
+  ) async {
+    final list = paths.where((path) => path.isNotEmpty).toSet().toList();
+    if (list.isEmpty) {
+      return const {};
+    }
+    try {
+      final raw = await methodChannel.invokeMethod<Map<Object?, Object?>>(
+        'getFileModifiedTimes',
+        {'paths': list},
+      );
+      if (raw == null || raw.isEmpty) {
+        return const {};
+      }
+      final result = <String, DateTime>{};
+      for (final entry in raw.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is! String || value is! num) {
+          continue;
+        }
+        final ms = value.toInt();
+        if (ms <= 0) {
+          continue;
+        }
+        final date = DateTime.fromMillisecondsSinceEpoch(ms);
+        if (date.year > 1970) {
+          result[key] = date;
+        }
+      }
+      return result;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<DateTime?> getFileModifiedTime(String path) async {
+    final result = await getFileModifiedTimes([path]);
+    return result[path];
+  }
+
   Future<bool?> tip(String? message) async {
     return methodChannel.invokeMethod<bool>('tip', {'message': '$message'});
   }

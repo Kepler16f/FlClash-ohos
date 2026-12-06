@@ -572,12 +572,16 @@ extension FileInfoFileExt on File {
   }
 
   Future<DateTime?> _getValidLastModified() async {
+    final DateTime value;
     try {
-      final value = await lastModified();
-      return value.year > 1970 ? value : null;
+      value = await lastModified();
     } on FileSystemException {
-      return null;
+      return fileModifiedTimeFallback?.call(path);
     }
+    if (value.year > 1970) {
+      return value;
+    }
+    return fileModifiedTimeFallback?.call(path);
   }
 }
 

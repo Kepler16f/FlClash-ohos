@@ -102,7 +102,18 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
     final floating = ref.watch(
       appSettingProvider.select((state) => state.floatingNavigationBar),
     );
-    if (nativeNavigation.isActive) {
+    final ohosVisual = ref.watch(ohosVisualSettingProvider);
+    final useNativeBar =
+        nativeNavigation.isActive &&
+        ohosVisual.style == OhosGlassStyle.immersiveLight;
+    if (nativeNavigation.isActive && !useNativeBar) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(nativeNavigation.hide());
+        }
+      });
+    }
+    if (useNativeBar) {
       final glassMode = ref.watch(
         themeSettingProvider.select((state) => state.liquidGlass),
       );
@@ -121,6 +132,7 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
               isMobile: isMobile,
               floating: floating,
               glassMode: glassMode,
+              immersiveControls: ohosVisual.immersiveControls,
               currentIndex: state.currentIndex,
               navigationItems: navigationItems,
             ),
@@ -219,6 +231,7 @@ class _NativeNavigationSync extends ConsumerWidget {
     required this.isMobile,
     required this.floating,
     required this.glassMode,
+    required this.immersiveControls,
     required this.currentIndex,
     required this.navigationItems,
   });
@@ -226,6 +239,7 @@ class _NativeNavigationSync extends ConsumerWidget {
   final bool isMobile;
   final bool floating;
   final LiquidGlassMode glassMode;
+  final bool immersiveControls;
   final int currentIndex;
   final List<NavigationItem> navigationItems;
 
@@ -246,6 +260,7 @@ class _NativeNavigationSync extends ConsumerWidget {
       visible: visible,
       floating: floating,
       glassMode: glassMode,
+      immersiveControls: immersiveControls,
       currentIndex: currentIndex,
       items: [
         for (final item in navigationItems)

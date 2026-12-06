@@ -148,6 +148,16 @@ jobs:
           echo "::error::flutter pub get failed after 5 attempts"
           exit 1
 
+      - name: Compress bundled geo assets for HAP size reduction
+        run: |
+          for f in assets/data/ASN.mmdb assets/data/GEOIP.dat assets/data/GEOIP.metadb assets/data/GEOSITE.dat; do
+            if [ -f "$f" ]; then
+              gzip -9 -c "$f" > "${f}.gz"
+              rm -f "$f"
+            fi
+          done
+          ls -lh assets/data/
+
       - name: Build HarmonyOS NEXT HAP (ohos-arm64)
         run: |
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*$//')

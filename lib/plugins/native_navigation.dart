@@ -16,11 +16,24 @@ class NativeNavItem {
   Map<String, Object?> toJson() => {'id': id, 'label': label};
 }
 
+class NativeNavigationCapabilities {
+  const NativeNavigationCapabilities({
+    this.sdkApiVersion = 0,
+    this.supportsImmersiveMaterial = false,
+  });
+
+  final int sdkApiVersion;
+  final bool supportsImmersiveMaterial;
+
+  bool get isHarmonyOs7 => sdkApiVersion >= 23 && supportsImmersiveMaterial;
+}
+
 class NativeNavState {
   const NativeNavState({
     required this.visible,
     required this.floating,
     required this.glassMode,
+    this.immersiveControls = false,
     required this.currentIndex,
     required this.items,
     required this.isDark,
@@ -33,6 +46,7 @@ class NativeNavState {
   final bool visible;
   final bool floating;
   final LiquidGlassMode glassMode;
+  final bool immersiveControls;
   final int currentIndex;
   final List<NativeNavItem> items;
   final bool isDark;
@@ -54,6 +68,7 @@ class NativeNavState {
     'visible': visible,
     'floating': floating,
     'glassMode': glassMode.name,
+    'immersiveControls': immersiveControls,
     'currentIndex': currentIndex,
     'items': [for (final item in items) item.toJson()],
     'isDark': isDark,
@@ -66,6 +81,8 @@ class NativeNavState {
 
 abstract interface class NativeNavigationHost {
   Future<void> syncState(String payload);
+
+  Future<NativeNavigationCapabilities> getCapabilities();
 
   void setHandler({
     required void Function(PageLabel label) onTabSelected,
@@ -86,6 +103,25 @@ class _MethodChannelNativeNavigationHost implements NativeNavigationHost {
   @override
   Future<void> syncState(String payload) async {
     await _channel.invokeMethod<bool>('syncState', payload);
+  }
+
+  @override
+  Future<NativeNavigationCapabilities> getCapabilities() async {
+    final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+      'getCapabilities',
+    );
+    if (raw == null) {
+      return const NativeNavigationCapabilities();
+    }
+    final sdkApiVersion = switch (raw['sdkApiVersion']) {
+      final num value => value.toInt(),
+      _ => 0,
+    };
+    final supportsImmersiveMaterial = raw['supportsImmersiveMaterial'] == true;
+    return NativeNavigationCapabilities(
+      sdkApiVersion: sdkApiVersion,
+      supportsImmersiveMaterial: supportsImmersiveMaterial,
+    );
   }
 
   @override
@@ -144,17 +180,43 @@ class NativeNavigation {
   NativeNavigationHost? _host = system.isOhos
       ? _MethodChannelNativeNavigationHost()
       : null;
+  NativeNavigationCapabilities _capabilities =
+      const NativeNavigationCapabilities();
   String? _lastPayload;
   double _barInset = 0;
 
   bool get isActive => _host != null;
 
+  NativeNavigationCapabilities get capabilities => _capabilities;
+
+  bool get isHarmonyOs7 => _capabilities.isHarmonyOs7;
+
   double get barInset => _barInset;
 
+  Future<NativeNavigationCapabilities> initCapabilities() async {
+    final host = _host;
+    if (host == null) {
+      return _capabilities;
+    }
+    try {
+      _capabilities = await host.getCapabilities();
+    } on PlatformException {
+      _capabilities = const NativeNavigationCapabilities();
+    } on MissingPluginException {
+      _capabilities = const NativeNavigationCapabilities();
+    }
+    return _capabilities;
+  }
+
   @visibleForTesting
-  void resetForTesting(NativeNavigationHost? host) {
+  void resetForTesting(
+    NativeNavigationHost? host, {
+    NativeNavigationCapabilities capabilities =
+        const NativeNavigationCapabilities(),
+  }) {
     _host?.clearHandler();
     _host = host;
+    _capabilities = capabilities;
     _lastPayload = null;
     _barInset = 0;
   }
@@ -205,7 +267,8 @@ class NativeNavigation {
       return;
     }
     const hiddenPayload =
-        '{"visible":false,"floating":true,"glassMode":"none","currentIndex":0,'
+        '{"visible":false,"floating":true,"glassMode":"none",'
+        '"immersiveControls":false,"currentIndex":0,'
         '"items":[],"isDark":false,"pureBlack":false,"primaryColor":"#FF007AFF",'
         '"surfaceColor":"#FFF2F2F7","unselectedColor":"#FF636366"}';
     if (_lastPayload == hiddenPayload) {

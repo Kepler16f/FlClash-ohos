@@ -179,6 +179,25 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     })
   }
 
+  private handleGetFileModifiedTimes(paths: Array<string>, result: MethodResult): void {
+    const modified = new Map<string, number>()
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i]
+      if (!path) {
+        continue
+      }
+      try {
+        const stat = fs.statSync(path)
+        const mtime = stat.mtime
+        if (mtime > 0) {
+          modified.set(path, mtime < 1000000000000 ? Math.trunc(mtime * 1000) : Math.trunc(mtime))
+        }
+      } catch (_err) {
+      }
+    }
+    result.success(modified)
+  }
+
   onMethodCall(call: MethodCall, result: MethodResult): void {
     switch (call.method) {
       case 'getDeviceInfo': {
@@ -223,6 +242,12 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         const args = call.args as Map<string, Object> | undefined
         const packageName = (args?.get('packageName') as string | undefined) ?? ''
         this.handleGetPackageIcon(packageName, result)
+        break
+      }
+      case 'getFileModifiedTimes': {
+        const args = call.args as Map<string, Object> | undefined
+        const paths = (args?.get('paths') as Array<string> | undefined) ?? []
+        this.handleGetFileModifiedTimes(paths, result)
         break
       }
       case 'tip':

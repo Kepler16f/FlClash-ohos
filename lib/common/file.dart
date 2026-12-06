@@ -76,6 +76,8 @@ extension FileSystemEntityExt on FileSystemEntity {
   }
 }
 
+Future<DateTime?> Function(String path)? fileModifiedTimeFallback;
+
 Future<void> safeDeletePath(String path) async {
   final entity = switch (FileSystemEntity.typeSync(path)) {
     FileSystemEntityType.directory => Directory(path),

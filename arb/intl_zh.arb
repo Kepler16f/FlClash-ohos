@@ -1242,5 +1242,8 @@
   "harmonyOsPortDevelopment": "HarmonyOS 移植开发",
   "manageApps": "管理应用",
   "manageAppsDesc": "按包名添加应用、修改显示名称，或从列表中移除应用。",
-  "packageName": "包名"
+  "packageName": "包名",
+  "glassStyle": "材质样式",
+  "immersiveControls": "按钮与浮层沉浸光感",
+  "immersiveControlsDesc": "为顶栏按钮、弹出菜单、对话框与悬浮栏启用光感材质（鸿蒙 7 默认开启）。"
 }

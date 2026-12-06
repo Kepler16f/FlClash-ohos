@@ -7571,6 +7571,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Package name'**
   String get packageName;
+
+  /// No description provided for @glassStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Material style'**
+  String get glassStyle;
+
+  /// No description provided for @immersiveControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Immersive buttons & overlays'**
+  String get immersiveControls;
+
+  /// No description provided for @immersiveControlsDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply translucent light material to top bar buttons, popups, dialogs, and floating bars (on by default on HarmonyOS 7).'**
+  String get immersiveControlsDesc;
 }
 
 class _AppLocalizationsDelegate

@@ -4308,4 +4308,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get packageName => 'Имя пакета';
+
+  @override
+  String get glassStyle => 'Стиль материала';
+
+  @override
+  String get immersiveControls => 'Эффект для кнопок и меню';
+
+  @override
+  String get immersiveControlsDesc =>
+      'Применяет полупрозрачный световой эффект к кнопкам, меню, диалогам и плавающим панелям (по умолчанию вкл. на HarmonyOS 7).';
 }

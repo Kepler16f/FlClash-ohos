@@ -1428,5 +1428,8 @@
   "harmonyOsPortDevelopment": "HarmonyOS port development",
   "manageApps": "Manage apps",
   "manageAppsDesc": "Add apps by package name, edit names, or remove apps from the list.",
-  "packageName": "Package name"
+  "packageName": "Package name",
+  "glassStyle": "Material style",
+  "immersiveControls": "Immersive buttons & overlays",
+  "immersiveControlsDesc": "Apply translucent light material to top bar buttons, popups, dialogs, and floating bars (on by default on HarmonyOS 7)."
 }

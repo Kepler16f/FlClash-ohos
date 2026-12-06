@@ -90,7 +90,8 @@ export struct NativeBottomBar {
     if (this.navState.glassMode === 'none') {
       return hdsMaterial.MaterialType.NONE
     }
-    if (this.navState.glassMode === 'ultra' && this.supportsHdsImmersive) {
+    if ((this.navState.glassMode === 'ultra' || this.navState.immersiveControls) &&
+      this.supportsHdsImmersive) {
       return hdsMaterial.MaterialType.IMMERSIVE
     }
     return hdsMaterial.MaterialType.ADAPTIVE
@@ -111,7 +112,9 @@ export struct NativeBottomBar {
       return BlurStyle.COMPONENT_ULTRA_THICK
     }
     if (this.navState.glassMode === 'standard') {
-      return BlurStyle.COMPONENT_REGULAR
+      return this.navState.immersiveControls
+        ? BlurStyle.COMPONENT_THICK
+        : BlurStyle.COMPONENT_REGULAR
     }
     return BlurStyle.NONE
   }
@@ -168,6 +171,7 @@ export struct NativeBottomBar {
       visible: this.navState.visible,
       floating: this.navState.floating,
       glassMode: this.navState.glassMode,
+      immersiveControls: this.navState.immersiveControls,
       currentIndex: index,
       items: this.navState.items,
       isDark: this.navState.isDark,

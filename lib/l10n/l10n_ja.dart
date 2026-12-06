@@ -4105,4 +4105,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get packageName => 'パッケージ名';
+
+  @override
+  String get glassStyle => 'マテリアルスタイル';
+
+  @override
+  String get immersiveControls => 'ボタン・オーバーレイのイマーシブライト';
+
+  @override
+  String get immersiveControlsDesc =>
+      'トップバーのボタン、ポップアップメニュー、ダイアログ、フローティングバーに光感マテリアルを適用します（HarmonyOS 7 では既定でオン）。';
 }

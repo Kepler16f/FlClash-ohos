@@ -6,6 +6,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -470,7 +471,26 @@ Future<Map<String, FileInfo?>> _loadFileInfos(
     providers: resources.ruleProviders,
     scriptIds: [for (final script in resources.scripts) script.id],
   );
-  final fileInfos = await _readFileInfosInIsolate(query);
+  final entries = await _readFileInfosInIsolate(query);
+  final fileInfos = [for (final entry in entries) entry.info];
+  if (system.isOhos && app != null) {
+    final missingPaths = [
+      for (final entry in entries)
+        if (entry.info != null && entry.info!.lastModified == null) entry.path,
+    ];
+    if (missingPaths.isNotEmpty) {
+      final modifiedTimes = await app!.getFileModifiedTimes(missingPaths);
+      for (var i = 0; i < entries.length; i++) {
+        final info = fileInfos[i];
+        if (info != null && info.lastModified == null) {
+          final modified = modifiedTimes[entries[i].path];
+          if (modified != null) {
+            fileInfos[i] = info.copyWith(lastModified: modified);
+          }
+        }
+      }
+    }
+  }
   return Map.fromIterables([
     for (final type in GeoResource.values) type.updatingKey,
     for (final provider in resources.ruleProviders) provider.updatingKey,
@@ -478,16 +498,18 @@ Future<Map<String, FileInfo?>> _loadFileInfos(
   ], fileInfos);
 }
 
-Future<List<FileInfo?>> _readFileInfosInIsolate(_FileInfoQuery query) {
+Future<List<({String path, FileInfo? info})>> _readFileInfosInIsolate(
+  _FileInfoQuery query,
+) {
   return Isolate.run(() => _readFileInfos(query));
 }
 
-List<FileInfo?> _readFileInfos(_FileInfoQuery query) {
-  FileInfo? read(String path) {
+List<({String path, FileInfo? info})> _readFileInfos(_FileInfoQuery query) {
+  ({String path, FileInfo? info}) read(String path) {
     try {
-      return File(path).getFileInfoSync();
+      return (path: path, info: File(path).getFileInfoSync());
     } on FileSystemException {
-      return null;
+      return (path: path, info: null);
     }
   }
 

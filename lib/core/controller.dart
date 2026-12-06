@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
@@ -8,7 +9,7 @@ import 'package:fl_clash/core/spill.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show FlutterError, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 
@@ -63,8 +64,7 @@ extension type CoreController._(CoreHandlerInterface _interface)
           await app!.extractAsset(asset, geoFile.path);
           continue;
         }
-        final data = await rootBundle.load(asset);
-        final List<int> bytes = data.buffer.asUint8List();
+        final bytes = await _loadGeoBytes(asset);
         await geoFile.writeAsBytes(bytes, flush: true);
       }
     } catch (e) {
@@ -73,6 +73,20 @@ extension type CoreController._(CoreHandlerInterface _interface)
         logLevel: LogLevel.error,
       );
       rethrow;
+    }
+  }
+
+  static Future<List<int>> _loadGeoBytes(String asset) async {
+    try {
+      final data = await rootBundle.load('$asset.gz');
+      final compressed = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+      return Isolate.run(() => gzip.decode(compressed));
+    } on FlutterError {
+      final data = await rootBundle.load(asset);
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     }
   }
 

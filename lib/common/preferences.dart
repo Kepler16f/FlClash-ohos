@@ -208,6 +208,31 @@ class Preferences {
     );
   }
 
+  Future<Map<String, Object?>?> getOhosVisual() async {
+    try {
+      final sharedPreferencesIns = await _store.value;
+      final raw = sharedPreferencesIns?.getString(ohosVisualKey);
+      if (raw == null) {
+        return null;
+      }
+      final decoded = json.decode(raw);
+      if (decoded is! Map) {
+        return null;
+      }
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveOhosVisual(Map<String, Object?> visual) async {
+    final sharedPreferencesIns = await _store.value;
+    await sharedPreferencesIns?.setString(ohosVisualKey, json.encode(visual));
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.clear();

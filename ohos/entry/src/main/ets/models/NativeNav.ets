@@ -9,6 +9,7 @@ export interface NativeNavState {
   visible: boolean
   floating: boolean
   glassMode: string
+  immersiveControls: boolean
   currentIndex: number
   items: NativeNavItem[]
   isDark: boolean
@@ -23,6 +24,7 @@ export function createDefaultNativeNavState(): NativeNavState {
     visible: false,
     floating: true,
     glassMode: 'none',
+    immersiveControls: false,
     currentIndex: 0,
     items: [],
     isDark: false,
@@ -47,6 +49,7 @@ export function parseNativeNavState(raw: string): NativeNavState {
       visible: parsed.visible === true,
       floating: parsed.floating !== false,
       glassMode: typeof parsed.glassMode === 'string' ? parsed.glassMode : 'none',
+      immersiveControls: parsed.immersiveControls === true,
       currentIndex: clampedIndex,
       items: items,
       isDark: parsed.isDark === true,

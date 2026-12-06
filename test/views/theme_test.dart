@@ -9,6 +9,7 @@ import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/providers/ohos_visual.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/font_family.dart';
 import 'package:fl_clash/views/theme.dart';
@@ -309,6 +310,38 @@ void main() {
         await tester.tap(ultra);
         await tester.pumpAndSettle();
         expect(readTheme().liquidGlass, LiquidGlassMode.ultra);
+      },
+    );
+
+    testWidgets(
+      'switches between immersive light and liquid glass and toggles controls',
+      (tester) async {
+        nativeNavigation.resetForTesting(_StubNativeNavigationHost());
+        addTearDown(() => nativeNavigation.resetForTesting(null));
+
+        await pumpThemeView(tester);
+
+        expect(find.text('Glass style'), findsOneWidget);
+        expect(find.text('Immersive buttons & overlays'), findsOneWidget);
+
+        await tester.tap(find.text('Immersive buttons & overlays'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(ohosVisualSettingProvider).immersiveControls,
+          isTrue,
+        );
+        expect(readTheme().liquidGlass, LiquidGlassMode.standard);
+
+        await tester.tap(find.text('Glass style'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Liquid Glass').last);
+        await tester.pumpAndSettle();
+
+        expect(
+          container.read(ohosVisualSettingProvider).style,
+          OhosGlassStyle.liquidGlass,
+        );
+        expect(find.text('Immersive buttons & overlays'), findsNothing);
       },
     );
   });
@@ -655,6 +688,13 @@ class _StubNativeNavigationHost implements NativeNavigationHost {
     required void Function(PageLabel label) onTabSelected,
     required void Function(double inset) onBarMetrics,
   }) {}
+
+  @override
+  Future<NativeNavigationCapabilities> getCapabilities() async =>
+      const NativeNavigationCapabilities(
+        sdkApiVersion: 23,
+        supportsImmersiveMaterial: true,
+      );
 
   @override
   Future<void> syncState(String payload) async {}

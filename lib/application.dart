@@ -153,6 +153,7 @@ class ApplicationState extends ConsumerState<Application> {
           appSettingProvider.select((state) => state.locale),
         );
         final themeProps = ref.watch(themeSettingProvider);
+        final ohosVisual = ref.watch(ohosVisualSettingProvider);
         final textScale = themeProps.textScale;
         final prismApp = PrismApp(
           debugShowCheckedModeBanner: false,
@@ -180,7 +181,10 @@ class ApplicationState extends ConsumerState<Application> {
           textScale: textScale.enable ? textScale.scale : null,
           minTextScale: minTextScale,
           maxTextScale: maxTextScale,
-          liquidGlass: nativeNavigation.isActive
+          liquidGlass:
+              (nativeNavigation.isActive &&
+                  ohosVisual.style == OhosGlassStyle.immersiveLight &&
+                  !ohosVisual.immersiveControls)
               ? null
               : switch (themeProps.liquidGlass) {
                   LiquidGlassMode.none => null,

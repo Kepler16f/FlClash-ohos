@@ -4183,4 +4183,14 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get packageName => '패키지 이름';
+
+  @override
+  String get glassStyle => '머티리얼 스타일';
+
+  @override
+  String get immersiveControls => '버튼 및 오버레이 몰입형 라이트';
+
+  @override
+  String get immersiveControlsDesc =>
+      '상단 바 버튼, 팝업 메뉴, 대화상자 및 플로팅 바에 몰입형 재질을 적용합니다(HarmonyOS 7 기본 사용).';
 }

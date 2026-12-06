@@ -11,6 +11,8 @@ import 'package:fl_clash/common/window.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/disclaimer.dart';
@@ -87,13 +89,32 @@ class Bootstrap {
     DynamicColorSeeds dynamicColor,
   ) async {
     await _claimDataDirectory();
+    if (system.isOhos && app != null) {
+      fileModifiedTimeFallback = app!.getFileModifiedTime;
+    }
+    if (nativeNavigation.isActive) {
+      await nativeNavigation.initCapabilities();
+    }
     globalState.packageInfo = await PackageInfo.fromPlatform();
     final storedConfig = await preferences.getConfigMap();
     _resetMixedPort = unusableMixedPort(storedConfig?['patchClashConfig']);
     var config = await migration.run();
+    if (storedConfig == null &&
+        nativeNavigation.isHarmonyOs7 &&
+        config.themeProps.liquidGlass == LiquidGlassMode.none) {
+      config = config.copyWith(
+        themeProps: config.themeProps.copyWith(
+          liquidGlass: LiquidGlassMode.standard,
+        ),
+      );
+    }
     if (_resetMixedPort != null) {
       await preferences.saveConfig(config);
     }
+    final ohosVisual = OhosVisualProps.fromJson(
+      await preferences.getOhosVisual(),
+      defaultImmersiveControls: nativeNavigation.isHarmonyOs7,
+    );
     _bootDecision = await bootGuard.evaluate(
       profileId: config.currentProfileId,
     );
@@ -119,7 +140,13 @@ class Bootstrap {
     final appStateOverrides = buildAppStateOverrides(appState);
     final configOverrides = buildConfigOverrides(config);
     final container = ProviderContainer(
-      overrides: [...appStateOverrides, ...configOverrides],
+      overrides: [
+        ...appStateOverrides,
+        ...configOverrides,
+        ohosVisualSettingProvider.overrideWith(
+          () => OhosVisualSettingNotifier(ohosVisual),
+        ),
+      ],
     );
     globalState.container = container;
     container

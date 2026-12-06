@@ -4058,4 +4058,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packageName => '包名';
+
+  @override
+  String get glassStyle => '材质样式';
+
+  @override
+  String get immersiveControls => '按钮与浮层沉浸光感';
+
+  @override
+  String get immersiveControlsDesc => '为顶栏按钮、弹出菜单、对话框与悬浮栏启用光感材质（鸿蒙 7 默认开启）。';
 }

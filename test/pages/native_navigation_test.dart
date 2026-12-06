@@ -29,6 +29,13 @@ class _FakeNativeNavigationHost implements NativeNavigationHost {
   }
 
   @override
+  Future<NativeNavigationCapabilities> getCapabilities() async =>
+      const NativeNavigationCapabilities(
+        sdkApiVersion: 23,
+        supportsImmersiveMaterial: true,
+      );
+
+  @override
   void setHandler({
     required void Function(PageLabel label) onTabSelected,
     required void Function(double inset) onBarMetrics,
@@ -187,6 +194,26 @@ void main() {
     await tester.pump();
 
     expect(find.byType(NavigationSidebar), findsOneWidget);
+    expect(host.latest['visible'], isFalse);
+  });
+
+  testWidgets('switches to Flutter liquid glass bar and syncs immersiveControls', (
+    tester,
+  ) async {
+    await pumpMobileHome(tester);
+
+    container
+        .read(ohosVisualSettingProvider.notifier)
+        .update((state) => state.copyWith(immersiveControls: true));
+    await tester.pump();
+    expect(host.latest['immersiveControls'], isTrue);
+
+    container
+        .read(ohosVisualSettingProvider.notifier)
+        .update((state) => state.copyWith(style: OhosGlassStyle.liquidGlass));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationDock), findsOneWidget);
     expect(host.latest['visible'], isFalse);
   });
 }

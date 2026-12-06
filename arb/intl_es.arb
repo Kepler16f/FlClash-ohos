@@ -1242,5 +1242,8 @@
   "harmonyOsPortDevelopment": "Desarrollo del port para HarmonyOS",
   "manageApps": "Gestionar aplicaciones",
   "manageAppsDesc": "Añade aplicaciones por nombre de paquete, edita los nombres o elimínalas de la lista.",
-  "packageName": "Nombre del paquete"
+  "packageName": "Nombre del paquete",
+  "glassStyle": "Estilo de material",
+  "immersiveControls": "Luz inmersiva en controles",
+  "immersiveControlsDesc": "Aplica material luminoso translúcido a botones, menús emergentes, diálogos y barras flotantes (activado por defecto en HarmonyOS 7)."
 }

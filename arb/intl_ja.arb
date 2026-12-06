@@ -1242,5 +1242,8 @@
   "harmonyOsPortDevelopment": "HarmonyOS 移植開発",
   "manageApps": "アプリを管理",
   "manageAppsDesc": "パッケージ名でアプリを追加したり、表示名を編集したり、一覧から削除したりします。",
-  "packageName": "パッケージ名"
+  "packageName": "パッケージ名",
+  "glassStyle": "マテリアルスタイル",
+  "immersiveControls": "ボタン・オーバーレイのイマーシブライト",
+  "immersiveControlsDesc": "トップバーのボタン、ポップアップメニュー、ダイアログ、フローティングバーに光感マテリアルを適用します（HarmonyOS 7 では既定でオン）。"
 }
