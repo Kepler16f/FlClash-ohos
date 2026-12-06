@@ -765,7 +765,7 @@ class _LiquidGlassItem extends ConsumerWidget {
         Padding(
           padding: context.listInsets.page(top: infoSectionContentGap),
           child: generateGroup([
-            ListItem.options<OhosGlassStyle>(
+            ListItem<OhosGlassStyle>.options(
               title: Text(appLocalizations.glassStyle),
               value: ohosVisual.style,
               options: OhosGlassStyle.values,
