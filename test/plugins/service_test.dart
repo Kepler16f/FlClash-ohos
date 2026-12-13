@@ -108,6 +108,22 @@ void main() {
     expect(Service(), same(Service()));
   });
 
+  test(
+    'an idle OHOS extension disconnect invalidates the Core session',
+    () async {
+      final listener = _RecordingListener();
+      Service().addListener(listener);
+      addTearDown(() => Service().removeListener(listener));
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            channelName,
+            codec.encodeMethodCall(const MethodCall('disconnected', 'lost')),
+            null,
+          );
+      expect(listener.events.single.type, CoreEventType.crash);
+    },
+  );
+
   group('lifecycle commands', () {
     test('start and stop report the platform result', () async {
       mockChannel((call) async => call.method == 'start');

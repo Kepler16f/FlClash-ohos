@@ -31,6 +31,11 @@ import '../helpers/test_profiles.dart';
 
 class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
 
+class _OhosSetupAction extends SetupAction {
+  @override
+  bool get isOhos => true;
+}
+
 // checkAndUpdateAndCopy checks the file system before it refreshes, so its
 // failure tests need appPath to resolve to a real, writable directory.
 class _ListenerHandoffFailureSetupAction extends SetupAction {
@@ -1307,6 +1312,82 @@ void main() {
       script: null,
       overrides: ProfileOverrides(),
     );
+
+    SetupAction ohosSetup(_MockCoreHandlerInterface core) {
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
+          setupStateProvider.overrideWith((_, _) => nullProfileSetupState),
+          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+          setupActionProvider.overrideWith(_OhosSetupAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      return scoped.read(setupActionProvider.notifier);
+    }
+
+    test('OHOS waits for setup before starting VPN or patching LAN', () async {
+      final core = _MockCoreHandlerInterface();
+      final entered = Completer<void>();
+      final applied = Completer<void>();
+      final order = <String>[];
+      when(() => core.setupConfig(any())).thenAnswer((_) async {
+        entered.complete();
+        await applied.future;
+        order.add('setup');
+      });
+      when(() => core.updateConfig(any())).thenAnswer((_) async {
+        order.add('update');
+      });
+      final setup = ohosSetup(core);
+      final starting = setup.applyProfile(
+        force: true,
+        preloadInvoke: () async => order.add('start'),
+      );
+      await entered.future;
+      final patching = setup.updateConfig();
+      await pumpEventQueue();
+      expect(order, isEmpty);
+      applied.complete();
+      expect(await starting, isTrue);
+      await patching;
+      expect(order, ['setup', 'start', 'update']);
+    });
+
+    test(
+      'OHOS reapplies the profile once when the live config is gone',
+      () async {
+        final core = _MockCoreHandlerInterface();
+        when(() => core.updateConfig(any())).thenThrow(
+          const CoreMethodException(
+            code: 'core_error',
+            message: 'config is not applied',
+          ),
+        );
+        when(() => core.setupConfig(any())).thenAnswer((_) async {});
+        await ohosSetup(core).updateConfig();
+        verify(() => core.updateConfig(any())).called(1);
+        verify(() => core.setupConfig(any())).called(1);
+      },
+    );
+
+    test('OHOS never starts VPN after failed setup', () async {
+      final core = _MockCoreHandlerInterface();
+      final failure = StateError('setup failed');
+      when(() => core.setupConfig(any())).thenThrow(failure);
+      var started = false;
+      await expectLater(
+        ohosSetup(core).applyProfile(
+          force: true,
+          preloadInvoke: () async {
+            started = true;
+          },
+        ),
+        throwsA(same(failure)),
+      );
+      expect(started, isFalse);
+    });
 
     test(
       'a refresh failure still runs core.setupConfig and preloadInvoke',

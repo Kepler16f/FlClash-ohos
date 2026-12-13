@@ -152,57 +152,18 @@ index a9bd271..f51b881 100644
        case TargetPlatform.linux:
        case TargetPlatform.windows:
 diff --git a/lib/snap_sheet.dart b/lib/snap_sheet.dart
-index 929c0ca..40595cb 100644
 --- a/lib/snap_sheet.dart
 +++ b/lib/snap_sheet.dart
-@@ -1070,7 +1070,7 @@ class _RenderSheetViewport extends RenderBox
-   ValueListenable<double> _coverReach;
- 
-   final _layer = LayerHandle<TransformLayer>();
--  final _clipLayer = LayerHandle<ClipRSuperellipseLayer>();
-+  final _clipLayer = LayerHandle<ContainerLayer>();
-   double _shown = 0;
- 
-   /// iOS floats a rising sheet in from the full width but leaves it floating.
-@@ -1261,14 +1261,30 @@ class _RenderSheetViewport extends RenderBox
-       offset,
-     ) {
-       final card = Offset.zero & Size(size.width, foot);
--      _clipLayer.layer = context.pushClipRSuperellipse(
--        needsCompositing,
--        offset,
--        card,
--        floatingSheetRadius(_display, float).toRSuperellipse(card),
--        (context, offset) => context.paintChild(child, offset),
--        oldLayer: _clipLayer.layer,
--      );
-+      final radius = floatingSheetRadius(_display, float);
-+      if (defaultTargetPlatform == TargetPlatform.ohos) {
-+        _clipLayer.layer = context.pushClipRRect(
-+          needsCompositing,
-+          offset,
-+          card,
-+          radius.toRRect(card),
-+          (context, offset) => context.paintChild(child, offset),
-+          oldLayer: _clipLayer.layer is ClipRRectLayer
-+              ? _clipLayer.layer as ClipRRectLayer
-+              : null,
-+        );
-+      } else {
-+        _clipLayer.layer = context.pushClipRSuperellipse(
-+          needsCompositing,
-+          offset,
-+          card,
-+          radius.toRSuperellipse(card),
-+          (context, offset) => context.paintChild(child, offset),
-+          oldLayer: _clipLayer.layer is ClipRSuperellipseLayer
-+              ? _clipLayer.layer as ClipRSuperellipseLayer
-+              : null,
-+        );
-+      }
+@@ -1267,6 +1267,9 @@ class _RenderSheetViewport extends RenderBox
+         card,
+         floatingSheetRadius(_display, float).toRSuperellipse(card),
+         (context, offset) => context.paintChild(child, offset),
++        clipBehavior: defaultTargetPlatform == TargetPlatform.ohos && float > 0
++            ? Clip.antiAliasWithSaveLayer
++            : Clip.antiAlias,
+         oldLayer: _clipLayer.layer,
+       );
      }, oldLayer: _layer.layer);
-   }
- 
 diff --git a/lib/text_selection_controls.dart b/lib/text_selection_controls.dart
 index 4e53895..67238f0 100644
 --- a/lib/text_selection_controls.dart

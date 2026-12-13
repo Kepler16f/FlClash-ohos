@@ -69,6 +69,15 @@ class Service {
             );
           }
           break;
+        case 'disconnected':
+          _startRequested = false;
+          commonPrint.log('Core service disconnected: ${call.arguments}');
+          final event = CoreEvent(
+            type: CoreEventType.crash,
+            data: currentAppLocalizations.coreStoppedDesc,
+          );
+          _dispatch('disconnect', (listener) => listener.onServiceEvent(event));
+          break;
         case 'stopped':
           final report = call.arguments as Map<Object?, Object?>;
           // A report stamped before the newest command no longer describes it.

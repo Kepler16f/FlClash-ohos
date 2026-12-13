@@ -6,6 +6,7 @@ class CoreAction extends _$CoreAction {
 
   int _requestedRestartRevision = 0;
   Future<bool>? _restartOperation;
+  Future<void>? _startup;
 
   @override
   void build() {}
@@ -22,7 +23,11 @@ class CoreAction extends _$CoreAction {
     }
   }
 
-  Future<void> startCore() async {
+  Future<void> startCore() {
+    return _startup ??= _startCore().whenComplete(() => _startup = null);
+  }
+
+  Future<void> _startCore() async {
     ref.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
     try {
       final result = await startLifecycle();

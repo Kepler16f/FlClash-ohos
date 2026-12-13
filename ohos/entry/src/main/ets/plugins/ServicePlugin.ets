@@ -16,7 +16,8 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
   private parent: EntryAbility
   private channel: MethodChannel | undefined
   private coreChannel: MethodChannel | undefined
-  private commandRevision: number = 0
+  private pending: ((runTime: number) => void) | undefined
+  private runtimeRevision: number = 0
 
   constructor(entryAbility: EntryAbility) {
     this.parent = entryAbility
@@ -60,10 +61,10 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
         this.syncState(call, result)
         break
       case 'start':
-        this.start(call, result)
+        this.transition(true, result)
         break
       case 'stop':
-        this.stop(call, result)
+        this.transition(false, result)
         break
       default:
         result.notImplemented()
@@ -77,20 +78,23 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
     this.parent.handleInit(callbackStub).then(() => {
       result.success('')
     }).catch((err: Error) => {
-      result.success(err.message ?? `${err}`)
+      this.parent.handleShutdown().finally(() => {
+        result.success(err.message ?? `${err}`)
+      })
     })
     this.parent.setOnDisconnected((message: string) => {
+      this.runtimeRevision++
+      this.pending?.(0)
       globalState.runTime = 0
       globalState.runState = RunState.stop
-      const report = new Map<string, Object | null>()
-      report.set('revision', this.commandRevision)
-      report.set('failure', null)
-      this.channel?.invokeMethod('stopped', report)
+      this.channel?.invokeMethod('disconnected', message)
       publishEvent('SERVICE_STOP', '')
     })
   }
 
   private shutdown(result: MethodResult): void {
+    this.runtimeRevision++
+    this.pending?.(0)
     this.parent.handleShutdown().finally(() => {
       globalState.runTime = 0
       globalState.runState = RunState.stop
@@ -100,7 +104,6 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
 
   private syncState(call: MethodCall, result: MethodResult): void {
     globalState.state = JSON.parse(call.args) as State
-    globalState.runState = globalState.runTime === 0 ? RunState.stop : RunState.start
     result.success('')
   }
 
@@ -108,62 +111,58 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
     const callbackStub = new CallbackStub('invokeMethod', (data: string | Uint8Array) => {
       result.success(data)
     })
-    this.parent.handleInvokeMethod(call.args, callbackStub)
+    this.parent.handleInvokeMethod(call.args, callbackStub).catch((err: Error) => {
+      console.log(`Core RPC failed: ${err.message}`)
+      result.success(null)
+    })
   }
 
-  private reportStartFailure(revision: number): void {
-    globalState.runTime = 0
-    globalState.runState = RunState.stop
-    const report = new Map<string, Object | null>()
-    report.set('revision', revision)
-    report.set('failure', null)
-    this.channel?.invokeMethod('stopped', report)
-    publishEvent('SERVICE_STOP', '')
-  }
-
-  private start(call: MethodCall, result: MethodResult): void {
-    if (typeof call.args === 'number') {
-      this.commandRevision = call.args
+  private transition(running: boolean, result: MethodResult): void {
+    if (this.pending) {
+      result.success(false)
+      return
     }
-    const revision = this.commandRevision
-    if (globalState.runState === RunState.stop) {
-      globalState.runState = RunState.pending
-      const options = globalState.state?.vpnOptions ?? new VpnOptions()
-      const resultStub = new ResultStub('handleStart', (runTime: number) => {
-        if (runTime !== 0) {
-          globalState.runTime = runTime
-          globalState.runState = RunState.start
-        } else {
-          this.reportStartFailure(revision)
-        }
-      })
-      this.parent.handleStartService(options, globalState.runTime, resultStub).catch(() => {
-        this.reportStartFailure(revision)
-      })
+    this.runtimeRevision++
+    const previous = globalState.runTime
+    if (running === (previous !== 0)) {
+      result.success(true)
+      return
     }
-    result.success(true)
-  }
-
-  private stop(call: MethodCall, result: MethodResult): void {
-    if (typeof call.args === 'number') {
-      this.commandRevision = call.args
+    globalState.runState = RunState.pending
+    let timer = -1
+    const finish = (runTime: number): void => {
+      if (this.pending !== finish) return
+      clearTimeout(timer)
+      this.runtimeRevision++
+      this.pending = undefined
+      globalState.runTime = runTime
+      globalState.runState = runTime === 0 ? RunState.stop : RunState.start
+      result.success(running === (runTime !== 0))
     }
-    if (globalState.runState === RunState.start) {
-      globalState.runState = RunState.pending
-      const resultStub = new ResultStub('handleStop', (runTime: number) => {
-        globalState.runTime = runTime
-        globalState.runState = RunState.stop
-      })
-      this.parent.handleStopService(resultStub).catch(() => {
-        globalState.runState = RunState.start
-      })
-    }
-    result.success(true)
+    this.pending = finish
+    timer = setTimeout(() => {
+      finish(previous)
+      this.channel?.invokeMethod('disconnected', 'VpnExtAbility timed out')
+    }, 15000)
+    const callback = new ResultStub(running ? 'handleStart' : 'handleStop', finish)
+    const request = running
+      ? this.parent.handleStartService(globalState.state?.vpnOptions ?? new VpnOptions(), previous, callback)
+      : this.parent.handleStopService(callback)
+    request.catch((err: Error) => {
+      console.log(`VPN transition failed: ${err.message}`)
+      finish(previous)
+    })
   }
 
   private getRunTime(result: MethodResult): void {
+    const revision = this.runtimeRevision
     this.parent.handleGetRunTime().then((runTime: number) => {
-      globalState.runTime = runTime
+      if (!this.pending && revision === this.runtimeRevision) {
+        globalState.runTime = runTime
+        globalState.runState = runTime === 0 ? RunState.stop : RunState.start
+      }
+    }).catch((err: Error) => {
+      console.log(`Get VPN runtime failed: ${err.message}`)
     }).finally(() => {
       result.success(globalState.runTime)
     })

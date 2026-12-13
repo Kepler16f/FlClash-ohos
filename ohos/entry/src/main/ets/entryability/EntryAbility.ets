@@ -65,6 +65,7 @@ export default class EntryAbility extends FlutterAbility {
   private sender: ChunkedSender = new ChunkedSender()
   private notificationManager: NotificationManager | undefined
   private connecting: Promise<Connection> | undefined
+  private connectionGeneration: number = 0
   private disconnecting: Promise<void> | undefined
   private onDisconnected: ((message: string) => void) | undefined
   private unlock: (() => void) | undefined
@@ -140,8 +141,7 @@ export default class EntryAbility extends FlutterAbility {
             this.unlock()
             this.unlock = undefined
           }
-          this.connecting = undefined
-          this.onDisconnected?.(`Failed to connect VpnExtAbility: ${err.message ?? err}`)
+          if (!this.disconnecting) this.connecting = undefined
           throw err
         })
       })
@@ -149,40 +149,47 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   private connectService(want: Want, context: common.UIAbilityContext): Promise<Connection> {
+    const generation = ++this.connectionGeneration
     return new Promise((resolve, reject) => {
       let id = -1
+      let timer = -1
+      let connected = false
       id = context.connectServiceExtensionAbility(want, {
         onConnect: (elementName: bundleManager.ElementName, remote: rpc.RemoteObject) => {
+          if (generation !== this.connectionGeneration) return
+          clearTimeout(timer)
+          connected = true
           resolve({id, remote})
         },
         onDisconnect: (elementName: bundleManager.ElementName) => {
-          this.connecting = undefined
-          if (this.disconnecting) {
-            this.disconnecting.finally(() => {
-              if (this.unlock) {
-                this.unlock()
-                this.unlock = undefined
-              }
-              this.disconnecting = undefined
-            })
-          } else {
-            if (this.unlock) {
-              this.unlock()
-              this.unlock = undefined
-            }
-            this.onDisconnected?.(`${elementName.abilityName} disconnected unexpectedly`)
+          if (generation !== this.connectionGeneration) return
+          clearTimeout(timer)
+          this.connectionGeneration++
+          if (!connected) {
+            reject(new Error('VpnExtAbility disconnected during connection'))
+            return
           }
+          this.connecting = undefined
+          this.unlock?.()
+          this.unlock = undefined
+          this.onDisconnected?.(`${elementName.abilityName} disconnected unexpectedly`)
         },
         onFailed: (code: number) => {
-          this.connecting = undefined
+          clearTimeout(timer)
           reject(new Error(`connectServiceExtensionAbility failed: ${code}`))
         },
       } as common.ConnectOptions)
+      timer = setTimeout(() => {
+        if (generation !== this.connectionGeneration || connected) return
+        this.connectionGeneration++
+        reject(new Error('VpnExtAbility connection timed out'))
+        context.disconnectServiceExtensionAbility(id).catch(() => {})
+      }, 15000)
     })
   }
 
   private ensureConnected(): Promise<rpc.RemoteObject> {
-    if (!this.connecting){
+    if (!this.connecting) {
       this.connecting = this.connect()
       publishEvent('SERVICE_YIELD', '')
     }
@@ -190,20 +197,26 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   private disconnect(): Promise<void> {
-    if (!this.unlock) this.lock.revoke(this.context.abilityInfo.name)
+    if (this.disconnecting) return this.disconnecting
+    const active = this.connecting
+    if (!active) return Promise.resolve()
+    this.connecting = undefined
+    this.disconnecting = active.then((connection: Connection) => {
+      this.connectionGeneration++
+      return this.context.disconnectServiceExtensionAbility(connection.id)
+    }).catch((err: Error) => {
+      console.log(`Disconnect VpnExtAbility failed: ${err.message}`)
+    }).finally(() => {
+      this.unlock?.()
+      this.unlock = undefined
+      this.disconnecting = undefined
+    })
+    return this.disconnecting
+  }
 
-    if (this.connecting) {
-      return this.connecting.then((connection: Connection) => {
-        if (!this.disconnecting) this.disconnecting = this.context.disconnectServiceExtensionAbility(connection.id)
-        return this.disconnecting
-      })
-    } else {
-      if (this.unlock) {
-        this.unlock()
-        this.unlock = undefined
-      }
-      return Promise.resolve()
-    }
+  private connectedRemote(): Promise<rpc.RemoteObject> {
+    if (!this.connecting) return Promise.reject(new Error('VpnExtAbility disconnected'))
+    return this.connecting.then((connection: Connection) => connection.remote)
   }
 
   handleMoveTaskToBack(result: MethodResult): Promise<void> {
@@ -244,7 +257,7 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleInvokeMethod(data: string, callbackStub: CallbackStub): Promise<rpc.RequestResult> {
-    return this.ensureConnected().then((remote: rpc.RemoteObject) => {
+    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
       return this.sender.send(remote, RPCType.invokeMethod, data, (send: rpc.MessageSequence) => {
         send.writeRemoteObject(callbackStub)
       })
@@ -252,7 +265,7 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleStartService(vpnOptions: VpnOptions, runTime: number, resultStub: ResultStub): Promise<rpc.RequestResult> {
-    return this.ensureConnected().then((remote: rpc.RemoteObject) => {
+    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
       return this.sender.send(remote, RPCType.startService, JSON.stringify(vpnOptions), (send: rpc.MessageSequence) => {
         send.writeLong(runTime)
         send.writeRemoteObject(resultStub)
@@ -261,7 +274,7 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleStopService(resultStub: ResultStub): Promise<rpc.RequestResult> {
-    return this.ensureConnected().then((remote: rpc.RemoteObject) => {
+    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
       const options = new rpc.MessageOption()
       const send = rpc.MessageSequence.create()
       const reply = rpc.MessageSequence.create()
@@ -275,7 +288,7 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleGetRunTime(): Promise<number> {
-    return this.ensureConnected().then((remote: rpc.RemoteObject) => {
+    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
       const options = new rpc.MessageOption()
       const send = rpc.MessageSequence.create()
       const reply = rpc.MessageSequence.create()

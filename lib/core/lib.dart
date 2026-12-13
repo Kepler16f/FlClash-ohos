@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -15,6 +16,7 @@ class CoreLib extends CoreHandlerInterface {
   static CoreLib? _instance;
 
   final Service? _service;
+  final bool _isOhos;
 
   Completer<bool> _connectedCompleter = Completer<bool>();
   Future<CoreLifecycleResult>? _closeOperation;
@@ -24,10 +26,11 @@ class CoreLib extends CoreHandlerInterface {
   bool _wantsSession = false;
   bool _closed = false;
 
-  CoreLib._internal() : _service = service;
+  CoreLib._internal() : _service = service, _isOhos = system.isOhos;
 
   @visibleForTesting
-  CoreLib.scoped(Service this._service);
+  CoreLib.scoped(Service this._service, {bool isOhos = false})
+    : _isOhos = isOhos;
 
   @visibleForTesting
   static void resetInstance() {
@@ -157,10 +160,20 @@ class CoreLib extends CoreHandlerInterface {
     return _enqueue(_stop);
   }
 
-  // The service opens and closes the Core's listeners itself and reports a run
-  // that ends, so once it takes the command the Core's own answer is moot.
+  // Only Android owns the Core listeners independently of the Dart command.
   @override
   Future<void> startListener() async {
+    if (_isOhos) {
+      await super.startListener();
+      if (!await _service!.start()) {
+        await _ignoreUnanswered(super.stopListener);
+        throw CoreMethodException(
+          code: 'service_refused',
+          message: ServiceStartFailure.service.label,
+        );
+      }
+      return;
+    }
     await _ignoreUnanswered(super.startListener);
     if (!await _service!.start()) {
       throw const CoreMethodException(

@@ -287,6 +287,31 @@ void main() {
   });
 
   group('listeners', () {
+    test('OHOS never opens a VPN on an unanswered listener start', () async {
+      final core = CoreLib.scoped(service, isOhos: true);
+      await core.start();
+      await expectLater(
+        core.startListener(),
+        throwsA(isA<CoreMethodException>()),
+      );
+      expect(service.calls, isNot(contains('start')));
+    });
+
+    test('OHOS rolls the listener back when VPN creation fails', () async {
+      final core = CoreLib.scoped(service, isOhos: true);
+      await core.start();
+      service.onInvokeMethod = (_) => const CoreMethodResponse();
+      service.startResult = false;
+      await expectLater(
+        core.startListener(),
+        throwsA(isA<CoreMethodException>()),
+      );
+      expect(service.invokedCalls.map((call) => call.method), [
+        CoreMethod.listenerStart,
+        CoreMethod.listenerStop,
+      ]);
+    });
+
     test('a listener start is answered by the service', () async {
       await lib.start();
       service.onInvokeMethod = (_) => const CoreMethodResponse(id: '1');

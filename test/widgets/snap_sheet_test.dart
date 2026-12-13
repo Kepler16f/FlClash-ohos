@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -153,6 +154,27 @@ void main() {
     expect(spanning.blRadius.x, 0);
 
     await close(tester);
+  });
+
+  testWidgets('OHOS isolates the floating sheet clip while scrolling', (
+    tester,
+  ) async {
+    final previous = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      await openSheet(tester);
+      ClipRSuperellipseLayer clip() =>
+          tester.layers.whereType<ClipRSuperellipseLayer>().firstWhere(
+            (layer) => layer.clipRSuperellipse!.width == _mobile.width,
+          );
+      expect(clip().clipBehavior, Clip.antiAliasWithSaveLayer);
+      await tester.drag(content(), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(clip().clipBehavior, Clip.antiAlias);
+      await close(tester);
+    } finally {
+      debugDefaultTargetPlatformOverride = previous;
+    }
   });
 
   testWidgets('a sheet under a status bar clips at its own top', (

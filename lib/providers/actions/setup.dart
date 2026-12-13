@@ -47,6 +47,9 @@ int _nextRunTime(int? shown, Duration elapsed) {
 class SetupAction extends _$SetupAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
+  @protected
+  bool get isOhos => system.isOhos;
+
   Timer? _runtimeTimer;
   final _setupScheduler = SerialTaskScheduler();
   final _listenerScheduler = SerialTaskScheduler();
@@ -185,6 +188,9 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<void> _restoreStatus() async {
+    if (isOhos && ref.read(coreStatusProvider) != CoreStatus.connected) {
+      return;
+    }
     final startTime = await serviceStartTime();
     final running = startTime?.isBeforeNow ?? false;
     final digest = running ? await preferences.getAppliedConfigMd5() : null;
@@ -249,7 +255,7 @@ class SetupAction extends _$SetupAction {
   }
 
   Future<bool> _start(_RunRequest request) async {
-    if (request.initialize) {
+    if (request.initialize || (isOhos && _appliedInputs == null)) {
       var applied = false;
       try {
         applied = await applyProfile(
@@ -401,20 +407,40 @@ class SetupAction extends _$SetupAction {
   @visibleForTesting
   Future<void> updateConfig() async {
     await globalState.safeRun(() async {
-      final patchConfig = ref.read(patchClashConfigProvider);
-      final shouldContinueSetup = await requestAdmin(patchConfig.tun.enable);
+      final shouldContinueSetup = await requestAdmin(
+        ref.read(patchClashConfigProvider).tun.enable,
+      );
       if (!shouldContinueSetup) {
         await _restartCoreAfterAuthorization();
         return;
       }
-      final networkSetting = ref.read(networkSettingProvider);
-      await _core.updateConfig(
-        _effectivePatchConfig(patchConfig).toUpdateParams(
-          authentication: networkSetting.authentication.credentials,
-          options: ref.read(coreOptionsProvider),
-        ),
-      );
+      if (!isOhos) {
+        return _patchConfig();
+      }
+      if (ref.read(coreStatusProvider) != CoreStatus.connected) {
+        return;
+      }
+      try {
+        await _setupScheduler.run(_patchConfig);
+      } on CoreMethodException catch (error) {
+        if (error.code != 'core_error' ||
+            error.message != 'config is not applied') {
+          rethrow;
+        }
+        await applyProfile(force: true);
+      }
     });
+  }
+
+  Future<void> _patchConfig() {
+    final patchConfig = ref.read(patchClashConfigProvider);
+    final networkSetting = ref.read(networkSettingProvider);
+    return _core.updateConfig(
+      _effectivePatchConfig(patchConfig).toUpdateParams(
+        authentication: networkSetting.authentication.credentials,
+        options: ref.read(coreOptionsProvider),
+      ),
+    );
   }
 
   @protected
@@ -831,6 +857,12 @@ class SetupAction extends _$SetupAction {
     Future<void> Function()? preloadInvoke,
     FutureOr Function()? onUpdated,
   }) async {
+    if (isOhos) {
+      await ref.read(coreActionProvider.notifier)._startup;
+      if (ref.read(coreStatusProvider) != CoreStatus.connected) {
+        return _SetupTaskResult.failed;
+      }
+    }
     var profile = ref.read(currentProfileProvider) ?? recoverMissingProfile();
     // A refresh failure is surfaced by safeRun; setup keeps the old profile.
     final nextProfile = await globalState.safeRun(
@@ -912,8 +944,11 @@ class SetupAction extends _$SetupAction {
           try {
             await _core.setupConfig(
               params: setupParams,
-              preloadInvoke: preloadInvoke,
+              preloadInvoke: isOhos ? null : preloadInvoke,
             );
+            if (isOhos && !profileFailed) {
+              await preloadInvoke?.call();
+            }
           } on CoreMethodException catch (error) {
             if (error.code != 'config_rejected') {
               rethrow;
