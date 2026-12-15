@@ -18,6 +18,10 @@ const DEFAULT_TUN_MTU = 1400
 const UPSTREAM_DEFAULT_TUN_MTU = 9000
 const MIN_TUN_MTU = 1280
 const MAX_TUN_MTU = 1500
+const VPN_REBUILD_DEBOUNCE_MS = 1500
+const VPN_REBUILD_COOLDOWN_MS = 5000
+const VPN_DESTROY_SETTLE_MS = 200
+const VPN_REBUILD_RETRY_DELAY_MS = 500
 
 export enum RPCType {
   invokeMethod,
@@ -86,6 +90,11 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   private service: ServiceStub | undefined
   private vpnConnection: vpnExtension.VpnConnection | undefined
   private tunRunning: boolean = false
+  private activeVpnOptions: VpnOptions | null = null
+  private rebuildTimer: number = -1
+  private lastRebuildAt: number = 0
+  private tunGeneration: number = 0
+  private tunOpChain: Promise<void> = Promise.resolve()
   private networkManager: NetworkManager | undefined
   private runTime: number = 0
   private sender: ChunkedSender = new ChunkedSender()
@@ -93,16 +102,27 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   onCreate(want: Want): void {
     this.vpnConnection = vpnExtension.createVpnConnection(this.context)
     this.networkManager = new NetworkManager()
-    this.networkManager.subscribe(updateDns, resetNetwork).catch((err: Error) => {
+    this.networkManager.subscribe(updateDns, () => {
+      this.handleNetworkChanged()
+    }).catch((err: Error) => {
       console.log(`NetworkManager subscribe failed <= ${err.message ?? err}`)
     })
   }
 
   onDestroy(): void {
-    (this.tunRunning ? stopTun() : Promise.resolve()).catch(() => {
-    }).finally(() => {
-      this.tunRunning = false
-      this.vpnConnection?.destroy().catch(() => {
+    this.clearRebuildTimer()
+    this.tunGeneration++
+    this.activeVpnOptions = null
+    this.enqueueTunOp(() => {
+      return (this.tunRunning ? stopTun() : Promise.resolve()).catch(() => {
+      }).then((): Promise<void> => {
+        this.tunRunning = false
+        const conn = this.vpnConnection
+        if (!conn) {
+          return Promise.resolve()
+        }
+        return conn.destroy().catch(() => {
+        })
       }).finally(() => {
         this.networkManager?.unsubscribe().catch(() => {
         })
@@ -252,6 +272,135 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     invokeMethod((callbackData: string) => { this.sendCallback(remote, callbackData) }, data)
   }
 
+  private clearRebuildTimer(): void {
+    if (this.rebuildTimer !== -1) {
+      clearTimeout(this.rebuildTimer)
+      this.rebuildTimer = -1
+    }
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => resolve(), ms)
+    })
+  }
+
+  private enqueueTunOp(task: () => Promise<void>): Promise<void> {
+    const next = this.tunOpChain.then(task, task)
+    this.tunOpChain = next.catch(() => {
+    })
+    return next
+  }
+
+  private createAndStartTun(vpnOptions: VpnOptions): Promise<void> {
+    const mtu = this.resolveMtu(vpnOptions.mtu)
+    const vpnConfig = this.toVpnConfig(vpnOptions)
+    const conn = this.vpnConnection
+    if (!conn) {
+      return Promise.reject(new Error('VpnConnection is unavailable'))
+    }
+    return conn.create(vpnConfig).then((fd: number) => startTUN(
+      (socketFd: number): Promise<void> => this.protect(socketFd),
+      (protocol: number, source: string, target: string): number => this.resolveUid(protocol, source, target),
+      fd,
+      vpnOptions.stack,
+      this.toTunAddress(vpnOptions),
+      this.toTunDns(),
+      JSON.stringify({
+        mtu,
+        'congestion-controller': vpnOptions.congestionController ?? '',
+      }),
+    )).then((started: boolean): Promise<void> => {
+      if (!started) {
+        return conn.destroy().catch(() => {
+        }).then(() => {
+          throw new Error('Core rejected the TUN file descriptor')
+        })
+      }
+      return Promise.resolve()
+    })
+  }
+
+  private startTunWithRetry(vpnOptions: VpnOptions, expectedGeneration: number): Promise<void> {
+    return this.createAndStartTun(vpnOptions).catch((firstErr: Error): Promise<void> => {
+      if (expectedGeneration !== this.tunGeneration || !(this.networkManager?.hasActivePhysicalNetwork() ?? false)) {
+        return Promise.reject(firstErr)
+      }
+      const conn = this.vpnConnection
+      if (!conn) {
+        return Promise.reject(firstErr)
+      }
+      console.log(`Rebuild VPN TUN attempt 1 failed <= ${firstErr.message ?? firstErr}, retrying`)
+      return conn.destroy().catch(() => {
+      }).then(() => this.delay(VPN_REBUILD_RETRY_DELAY_MS)).then((): Promise<void> => {
+        if (expectedGeneration !== this.tunGeneration || !(this.networkManager?.hasActivePhysicalNetwork() ?? false)) {
+          return Promise.reject(firstErr)
+        }
+        return this.createAndStartTun(vpnOptions)
+      })
+    })
+  }
+
+  private handleNetworkChanged(): void {
+    resetNetwork()
+    if (this.activeVpnOptions === null || !this.activeVpnOptions.enable) {
+      return
+    }
+    const generation = this.tunGeneration
+    this.clearRebuildTimer()
+    const elapsed = Date.now() - this.lastRebuildAt
+    const waitMs = elapsed < VPN_REBUILD_COOLDOWN_MS
+      ? Math.max(VPN_REBUILD_DEBOUNCE_MS, VPN_REBUILD_COOLDOWN_MS - elapsed)
+      : VPN_REBUILD_DEBOUNCE_MS
+    this.rebuildTimer = setTimeout(() => {
+      this.rebuildTimer = -1
+      this.enqueueTunOp(() => this.rebuildTunIfActive(generation))
+    }, waitMs)
+  }
+
+  private rebuildTunIfActive(expectedGeneration: number): Promise<void> {
+    if (expectedGeneration !== this.tunGeneration) {
+      return Promise.resolve()
+    }
+    const vpnOptions = this.activeVpnOptions
+    if (vpnOptions === null || !vpnOptions.enable) {
+      return Promise.resolve()
+    }
+    if (!(this.networkManager?.hasActivePhysicalNetwork() ?? false)) {
+      return Promise.resolve()
+    }
+    this.lastRebuildAt = Date.now()
+    const settleThenCreate = (): Promise<void> => {
+      if (expectedGeneration !== this.tunGeneration || !(this.networkManager?.hasActivePhysicalNetwork() ?? false)) {
+        return Promise.resolve()
+      }
+      return this.startTunWithRetry(vpnOptions, expectedGeneration).then((): Promise<void> => {
+        this.tunRunning = true
+        if (expectedGeneration !== this.tunGeneration) {
+          return this.teardownTun()
+        }
+        resetNetwork()
+        console.log('Rebuilt VPN TUN after physical network change')
+        return Promise.resolve()
+      })
+    }
+    const tearDownFirst = this.tunRunning
+      ? this.teardownTun().then(() => this.delay(VPN_DESTROY_SETTLE_MS))
+      : Promise.resolve()
+    return tearDownFirst
+      .then(settleThenCreate)
+      .catch((err: Error) => {
+        console.log(`Rebuild VPN TUN failed <= ${err.message ?? err}`)
+        if (expectedGeneration === this.tunGeneration) {
+          this.tunRunning = false
+          if (this.networkManager?.hasActivePhysicalNetwork() ?? false) {
+            this.activeVpnOptions = null
+            this.runTime = 0
+          }
+        }
+      })
+  }
+
   private teardownTun(): Promise<void> {
     if (!this.tunRunning) {
       return Promise.resolve()
@@ -269,58 +418,76 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   }
 
   handleStartService(vpnOptions: VpnOptions, runTime: number, remote: rpc.RemoteObject): void {
+    this.clearRebuildTimer()
+    const generation = ++this.tunGeneration
+    this.activeVpnOptions = null
     this.networkManager?.refresh()
     if (vpnOptions.enable) {
-      const mtu = this.resolveMtu(vpnOptions.mtu)
-      const vpnConfig = this.toVpnConfig(vpnOptions)
-
-      this.teardownTun().then((): Promise<number> => {
-        const conn = this.vpnConnection
-        if (!conn) {
-          return Promise.reject(new Error('VpnConnection is unavailable'))
+      this.enqueueTunOp(() => {
+        if (generation !== this.tunGeneration) {
+          this.sendResult(remote, 0)
+          return Promise.resolve()
         }
-        return conn.create(vpnConfig)
-      }).then((fd: number) => startTUN(
-        (socketFd: number): Promise<void> => this.protect(socketFd),
-        (protocol: number, source: string, target: string): number => this.resolveUid(protocol, source, target),
-        fd,
-        vpnOptions.stack,
-        this.toTunAddress(vpnOptions),
-        this.toTunDns(),
-        JSON.stringify({
-          mtu,
-          'congestion-controller': vpnOptions.congestionController ?? '',
-        }),
-      )).then((started: boolean) => {
-        if (!started) {
-          this.vpnConnection?.destroy().catch(() => {})
-          throw new Error('Core rejected the TUN file descriptor')
-        }
-        this.tunRunning = true
-        this.runTime = runTime !== 0 ? runTime : Date.now()
-      }).catch((err: Error) => {
-        console.log(`Call startTUN failed <= ${err.message ?? err}`)
-        this.tunRunning = false
-        this.runTime = 0
-      }).finally(() => {
-        this.sendResult(remote, this.runTime)
+        return this.teardownTun()
+          .then(() => this.createAndStartTun(vpnOptions))
+          .then((): Promise<void> => {
+            this.tunRunning = true
+            if (generation !== this.tunGeneration) {
+              return this.teardownTun()
+            }
+            this.activeVpnOptions = vpnOptions
+            this.runTime = runTime !== 0 ? runTime : Date.now()
+            return Promise.resolve()
+          })
+          .catch((err: Error) => {
+            console.log(`Call startTUN failed <= ${err.message ?? err}`)
+            if (generation === this.tunGeneration) {
+              this.tunRunning = false
+              this.activeVpnOptions = null
+              this.runTime = 0
+            }
+          })
+          .finally(() => {
+            this.sendResult(remote, generation === this.tunGeneration ? this.runTime : 0)
+          })
       })
     } else {
-      this.tunRunning = false
-      this.runTime = runTime !== 0 ? runTime : Date.now()
-      this.sendResult(remote, this.runTime)
+      this.enqueueTunOp(() => {
+        if (generation !== this.tunGeneration) {
+          this.sendResult(remote, 0)
+          return Promise.resolve()
+        }
+        return this.teardownTun().finally(() => {
+          if (generation === this.tunGeneration) {
+            this.tunRunning = false
+            this.runTime = runTime !== 0 ? runTime : Date.now()
+            this.sendResult(remote, this.runTime)
+          } else {
+            this.sendResult(remote, 0)
+          }
+        })
+      })
     }
   }
 
   handleStopService(remote: rpc.RemoteObject): void {
-    (this.tunRunning ? stopTun() : Promise.resolve()).catch(() => {
-    }).then(() => {
-      return this.vpnConnection?.destroy().catch(() => {
+    this.clearRebuildTimer()
+    this.tunGeneration++
+    this.activeVpnOptions = null
+    this.enqueueTunOp(() => {
+      return (this.tunRunning ? stopTun() : Promise.resolve()).catch(() => {
+      }).then((): Promise<void> => {
+        const conn = this.vpnConnection
+        if (!conn) {
+          return Promise.resolve()
+        }
+        return conn.destroy().catch(() => {
+        })
+      }).finally(() => {
+        this.tunRunning = false
+        this.runTime = 0
+        this.sendResult(remote, this.runTime)
       })
-    }).finally(() => {
-      this.tunRunning = false
-      this.runTime = 0
-      this.sendResult(remote, this.runTime)
     })
   }
 

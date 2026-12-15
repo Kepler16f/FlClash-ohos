@@ -44,22 +44,43 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   private emitNetworkState(): void {
+    let wifi = false
+    let vpn = false
     try {
       const handle = connection.getDefaultNetSync()
-      const caps = connection.getNetCapabilitiesSync(handle)
-      const bearers = caps.bearerTypes ?? []
-      const wifi = bearers.includes(connection.NetBearType.BEARER_WIFI)
-      const vpn = bearers.includes(connection.NetBearType.BEARER_VPN)
-      const state = new Map<string, boolean>()
-      state.set('wifi', wifi)
-      state.set('vpn', vpn)
-      this.channel?.invokeMethod('networkChanged', state)
+      if (handle && handle.netId !== 0) {
+        const caps = connection.getNetCapabilitiesSync(handle)
+        const bearers = caps?.bearerTypes ?? []
+        wifi = bearers.includes(connection.NetBearType.BEARER_WIFI)
+        vpn = bearers.includes(connection.NetBearType.BEARER_VPN)
+      }
     } catch (_err) {
-      const state = new Map<string, boolean>()
-      state.set('wifi', false)
-      state.set('vpn', false)
-      this.channel?.invokeMethod('networkChanged', state)
     }
+    if (!vpn) {
+      try {
+        const nets = connection.getAllNetsSync()
+        for (let i = 0; i < nets.length; i++) {
+          const netHandle = nets[i]
+          if (!netHandle || netHandle.netId === 0) {
+            continue
+          }
+          try {
+            const caps = connection.getNetCapabilitiesSync(netHandle)
+            const bearers = caps?.bearerTypes ?? []
+            if (bearers.includes(connection.NetBearType.BEARER_VPN)) {
+              vpn = true
+              break
+            }
+          } catch (_netErr) {
+          }
+        }
+      } catch (_err) {
+      }
+    }
+    const state = new Map<string, boolean>()
+    state.set('wifi', wifi)
+    state.set('vpn', vpn)
+    this.channel?.invokeMethod('networkChanged', state)
   }
 
   private startWatchNetwork(): void {
