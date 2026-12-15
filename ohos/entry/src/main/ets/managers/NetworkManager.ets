@@ -8,6 +8,7 @@ export default class NetworkManager {
   private networkMap: Map<number, Network> = new Map<number, Network>()
   private preDnsList: string[] = []
   private lastActiveNetId: number | null = null
+  private hadNetworkLoss: boolean = false
   private updateTimer: number = -1
   private onDnsUpdate: ((s: string) => void) | null = null
   private onNetworkChanged: (() => void) | null = null
@@ -106,6 +107,17 @@ export default class NetworkManager {
     this.flushNetworkUpdate()
   }
 
+  hasActivePhysicalNetwork(): boolean {
+    const netIds: number[] = Array.from(this.networkMap.keys())
+    for (let i = 0; i < netIds.length; i++) {
+      const network: Network | undefined = this.networkMap.get(netIds[i])
+      if (network && this.bearerPriority(network.bearerTypes) >= 0) {
+        return true
+      }
+    }
+    return false
+  }
+
   private flushNetworkUpdate(): void {
     const callback = this.onDnsUpdate
     if (!callback) {
@@ -140,10 +152,15 @@ export default class NetworkManager {
     }
 
     if (bestNetId !== null) {
-      if (this.lastActiveNetId !== null && this.lastActiveNetId !== bestNetId) {
+      if (this.lastActiveNetId !== null && (this.lastActiveNetId !== bestNetId || this.hadNetworkLoss)) {
+        this.hadNetworkLoss = false
         this.onNetworkChanged?.()
+      } else {
+        this.hadNetworkLoss = false
       }
       this.lastActiveNetId = bestNetId
+    } else if (this.lastActiveNetId !== null) {
+      this.hadNetworkLoss = true
     }
 
     const rawDnses: connection.NetAddress[] = bestNetwork !== null ? bestNetwork.dnses : []
@@ -177,6 +194,7 @@ export default class NetworkManager {
       this.networkMap.clear()
       this.preDnsList = []
       this.lastActiveNetId = null
+      this.hadNetworkLoss = false
 
       const netConnection = connection.createNetConnection()
       this.netConnection = netConnection
@@ -253,6 +271,7 @@ export default class NetworkManager {
     this.networkMap.clear()
     this.preDnsList = []
     this.lastActiveNetId = null
+    this.hadNetworkLoss = false
     const active = this.netConnection
     this.netConnection = null
     if (!active) {
