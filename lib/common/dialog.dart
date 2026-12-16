@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_localizations.dart';
+import 'app_update.dart';
 import 'context.dart';
 import 'input_limits.dart';
 import 'print.dart';

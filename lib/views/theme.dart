@@ -1,6 +1,5 @@
 ﻿import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/native_navigation.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/ohos_visual.dart';

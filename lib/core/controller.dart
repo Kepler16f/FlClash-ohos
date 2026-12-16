@@ -72,7 +72,7 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
         data.offsetInBytes,
         data.lengthInBytes,
       );
-      return Isolate.run(() => gzip.decode(compressed));
+      return await Isolate.run(() => gzip.decode(compressed));
     } on FlutterError {
       final data = await rootBundle.load(asset);
       return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);

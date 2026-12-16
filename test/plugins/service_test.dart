@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/core/api/channels/ffi_channel.dart';
+import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -107,16 +110,24 @@ void main() {
   test(
     'an idle OHOS extension disconnect invalidates the Core session',
     () async {
-      final listener = _RecordingListener();
-      Service().addListener(listener);
-      addTearDown(() => Service().removeListener(listener));
+      final previousFactory = Service.framesFactory;
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+      Service.framesFactory = FfiFrameChannel.new;
+      Service.resetInstance();
+      addTearDown(() {
+        Service.resetInstance();
+        Service.framesFactory = previousFactory;
+        debugDefaultTargetPlatformOverride = previousPlatform;
+      });
+      final futureEvent = Service().frames.events.first;
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             channelName,
             codec.encodeMethodCall(const MethodCall('disconnected', 'lost')),
             null,
           );
-      expect(listener.events.single.type, CoreEventType.crash);
+      expect(await futureEvent, isA<ChannelDisconnected>());
     },
   );
 
