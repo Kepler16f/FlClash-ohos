@@ -2,8 +2,6 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), test))]
-mod nmcli;
 #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", windows)))]
 mod unsupported;
 #[cfg(windows)]
