@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unistd.h>
 #include <vector>
 
@@ -14,6 +15,23 @@ namespace {
 
 std::once_flag g_start_once;
 std::atomic<int32_t> g_start_result{-1};
+std::atomic<int64_t> g_deliver_ok{0};
+std::atomic<int64_t> g_deliver_fail{0};
+std::atomic<int32_t> g_last_tsfn_status{0};
+
+void ClearPendingException(napi_env env) {
+    bool pending = false;
+    if (napi_is_exception_pending(env, &pending) == napi_ok && pending) {
+        napi_value ignored = nullptr;
+        napi_get_and_clear_last_exception(env, &ignored);
+    }
+}
+
+napi_value CreateStringUtf8(napi_env env, const std::string& value) {
+    napi_value result = nullptr;
+    napi_create_string_utf8(env, value.c_str(), value.size(), &result);
+    return result;
+}
 
 int32_t EnsureCoreStarted() {
     std::call_once(g_start_once, []() {
@@ -81,13 +99,21 @@ void FrameJsCallback(napi_env env, napi_value js_cb, void* context, void* data) 
         return;
     }
 
-    napi_value undefined = CreateUndefined(env);
-    napi_call_function(env, undefined, js_cb, 1, &uint8_array, nullptr);
+    napi_value global = nullptr;
+    if (napi_get_global(env, &global) != napi_ok || global == nullptr) {
+        ClearPendingException(env);
+        return;
+    }
+    napi_value call_result = nullptr;
+    napi_call_function(env, global, js_cb, 1, &uint8_array, &call_result);
+    ClearPendingException(env);
 }
 
 bool DeliverFrame(void* context, const uint8_t* data, size_t len) {
     auto* holder = reinterpret_cast<std::shared_ptr<FrameSessionContext>*>(context);
     if (holder == nullptr || !(*holder) || !(*holder)->active.load()) {
+        g_deliver_fail.fetch_add(1);
+        g_last_tsfn_status.store(-100);
         return false;
     }
 
@@ -100,8 +126,11 @@ bool DeliverFrame(void* context, const uint8_t* data, size_t len) {
         (*holder)->tsfn, payload, napi_tsfn_nonblocking);
     if (status != napi_ok) {
         delete payload;
+        g_deliver_fail.fetch_add(1);
+        g_last_tsfn_status.store(static_cast<int32_t>(status));
         return false;
     }
+    g_deliver_ok.fetch_add(1);
     return true;
 }
 
@@ -197,9 +226,11 @@ void ProtectJsCallback(napi_env env, napi_value js_cb, void* context, void* data
 
     napi_value fd_val = CreateInt32(env, call->fd);
     napi_value result = nullptr;
-    napi_value undefined = CreateUndefined(env);
-    if (napi_call_function(env, undefined, js_cb, 1, &fd_val, &result) != napi_ok ||
+    napi_value global = nullptr;
+    if (napi_get_global(env, &global) != napi_ok || global == nullptr ||
+        napi_call_function(env, global, js_cb, 1, &fd_val, &result) != napi_ok ||
         result == nullptr) {
+        ClearPendingException(env);
         call->Complete(false);
         return;
     }
@@ -247,7 +278,9 @@ void ProtectJsCallback(napi_env env, napi_value js_cb, void* context, void* data
     }
 
     napi_value then_args[2] = {resolve_cb, reject_cb};
-    if (napi_call_function(env, result, then_fn, 2, then_args, nullptr) != napi_ok) {
+    napi_value then_result = nullptr;
+    if (napi_call_function(env, result, then_fn, 2, then_args, &then_result) != napi_ok) {
+        ClearPendingException(env);
         call->Complete(false);
     }
 }
@@ -337,34 +370,73 @@ napi_value OpenSession(napi_env env, napi_callback_info info) {
     return CreateInt64(env, static_cast<int64_t>(session));
 }
 
-napi_value SendFrame(napi_env env, napi_callback_info info) {
+std::string SendFrameImpl(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value argv[2] = {nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    if (argc < 2) {
-        return CreateBool(env, false);
+    napi_status cb_status = napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (cb_status != napi_ok || argc < 2) {
+        return "ERR:napi_argc=" + std::to_string(argc) + ",st=" + std::to_string(cb_status);
     }
 
     int64_t session = 0;
-    if (napi_get_value_int64(env, argv[0], &session) != napi_ok || session <= 0) {
-        return CreateBool(env, false);
+    napi_valuetype session_type = napi_undefined;
+    napi_typeof(env, argv[0], &session_type);
+    napi_status session_status = napi_get_value_int64(env, argv[0], &session);
+    if (session_status != napi_ok) {
+        ClearPendingException(env);
+        if (session_type == napi_bigint) {
+            bool lossless = false;
+            session_status = napi_get_value_bigint_int64(env, argv[0], &session, &lossless);
+        }
     }
+    if (session_status != napi_ok || session <= 0) {
+        return "ERR:napi_session=" + std::to_string(session) +
+            ",type=" + std::to_string(session_type) +
+            ",st=" + std::to_string(session_status);
+    }
+
+    auto dispatch = [session](const uint8_t* ptr, size_t len) -> std::string {
+        int32_t sent = concord_send(static_cast<uint64_t>(session), ptr, len);
+        if (sent != 0) {
+            return "";
+        }
+        return "ERR:concord_send=0(session=" + std::to_string(session) +
+            ",len=" + std::to_string(len) +
+            ",started=" + std::to_string(g_start_result.load()) +
+            ",deliver_ok=" + std::to_string(g_deliver_ok.load()) +
+            ",deliver_fail=" + std::to_string(g_deliver_fail.load()) +
+            ",last_tsfn=" + std::to_string(g_last_tsfn_status.load()) + ")";
+    };
 
     bool is_typed_array = false;
     napi_is_typedarray(env, argv[1], &is_typed_array);
     if (is_typed_array) {
-        napi_typedarray_type type;
+        napi_typedarray_type type = napi_uint8_array;
         size_t length = 0;
         void* data = nullptr;
         napi_value arraybuffer = nullptr;
         size_t byte_offset = 0;
-        if (napi_get_typedarray_info(
-                env, argv[1], &type, &length, &data, &arraybuffer, &byte_offset) != napi_ok) {
-            return CreateBool(env, false);
+        napi_status ta_status = napi_get_typedarray_info(
+            env, argv[1], &type, &length, &data, &arraybuffer, &byte_offset);
+        if (ta_status != napi_ok) {
+            ClearPendingException(env);
+            return "ERR:napi_ta_info_st=" + std::to_string(ta_status);
         }
-        int32_t sent = concord_send(
-            static_cast<uint64_t>(session), reinterpret_cast<const uint8_t*>(data), length);
-        return CreateBool(env, sent != 0);
+        const uint8_t* ptr = reinterpret_cast<const uint8_t*>(data);
+        if (arraybuffer != nullptr && (ptr == nullptr || byte_offset > 0)) {
+            void* ab_data = nullptr;
+            size_t ab_length = 0;
+            if (napi_get_arraybuffer_info(env, arraybuffer, &ab_data, &ab_length) == napi_ok &&
+                ab_data != nullptr && byte_offset + length <= ab_length) {
+                if (ptr == nullptr || ptr == ab_data) {
+                    ptr = reinterpret_cast<const uint8_t*>(ab_data) + byte_offset;
+                }
+            }
+        }
+        if (length > 0 && ptr == nullptr) {
+            return "ERR:napi_ta_null(len=" + std::to_string(length) + ")";
+        }
+        return dispatch(ptr, length);
     }
 
     bool is_array_buffer = false;
@@ -372,15 +444,35 @@ napi_value SendFrame(napi_env env, napi_callback_info info) {
     if (is_array_buffer) {
         void* data = nullptr;
         size_t length = 0;
-        if (napi_get_arraybuffer_info(env, argv[1], &data, &length) != napi_ok) {
-            return CreateBool(env, false);
+        napi_status ab_status = napi_get_arraybuffer_info(env, argv[1], &data, &length);
+        if (ab_status != napi_ok) {
+            ClearPendingException(env);
+            return "ERR:napi_ab_info_st=" + std::to_string(ab_status);
         }
-        int32_t sent = concord_send(
-            static_cast<uint64_t>(session), reinterpret_cast<const uint8_t*>(data), length);
-        return CreateBool(env, sent != 0);
+        return dispatch(reinterpret_cast<const uint8_t*>(data), length);
     }
 
-    return CreateBool(env, false);
+    napi_valuetype frame_type = napi_undefined;
+    napi_typeof(env, argv[1], &frame_type);
+    if (frame_type == napi_string) {
+        size_t length = 0;
+        napi_get_value_string_utf8(env, argv[1], nullptr, 0, &length);
+        std::string text(length, '\0');
+        if (length > 0) {
+            napi_get_value_string_utf8(env, argv[1], &text[0], length + 1, &length);
+        }
+        return dispatch(reinterpret_cast<const uint8_t*>(text.data()), length);
+    }
+
+    return "ERR:napi_arg1_type=" + std::to_string(frame_type);
+}
+
+napi_value SendFrame(napi_env env, napi_callback_info info) {
+    return CreateBool(env, SendFrameImpl(env, info).empty());
+}
+
+napi_value SendFrameDiag(napi_env env, napi_callback_info info) {
+    return CreateStringUtf8(env, SendFrameImpl(env, info));
 }
 
 napi_value CloseSession(napi_env env, napi_callback_info info) {
@@ -474,6 +566,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         { "startCore", nullptr, StartCore, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "openSession", nullptr, OpenSession, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "sendFrame", nullptr, SendFrame, nullptr, nullptr, nullptr, napi_default, nullptr },
+        { "sendFrameDiag", nullptr, SendFrameDiag, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "closeSession", nullptr, CloseSession, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "setPlatformHost", nullptr, SetPlatformHost, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "adoptFd", nullptr, AdoptFd, nullptr, nullptr, nullptr, napi_default, nullptr },

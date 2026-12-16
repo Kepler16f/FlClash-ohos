@@ -1,7 +1,7 @@
 import { vpnExtension, VpnExtensionAbility, connection } from '@kit.NetworkKit'
 import { Want } from '@kit.AbilityKit'
 import { rpc } from '@kit.IPCKit'
-import { openSession, sendFrame, closeSession } from 'core'
+import { openSession, sendFrameDiag, closeSession } from 'core'
 import { AccessControlMode, VpnOptions } from '../models/State'
 import { ChunkedSender, ChunkedReader } from '../utils/Rpc'
 import { ConcordClient } from '../utils/ConcordClient'
@@ -59,13 +59,18 @@ export class ServiceStub extends rpc.RemoteObject {
       this.parent.handleOpenFrameSession(remote, reply)
       return true
     } else if (code === RPCType.sendFrame) {
-      const bytes = this.reader.readBytes(send)
-      if (bytes === null) {
-        reply.writeBoolean(true)
-        return true
+      try {
+        const bytes = this.reader.readBytes(send)
+        if (bytes === null) {
+          reply.writeString('OK')
+          return true
+        }
+        const session = send.readLong()
+        this.parent.handleSendFrame(session, bytes, reply)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : `${err}`
+        reply.writeString(`ERR:stub:${msg}`)
       }
-      const session = send.readLong()
-      this.parent.handleSendFrame(session, bytes, reply)
       return true
     } else if (code === RPCType.closeFrameSession) {
       const session = send.readLong()
@@ -307,15 +312,17 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   }
 
   handleSendFrame(session: number, frame: Uint8Array, reply: rpc.MessageSequence): void {
-    let ok = false
-    if (session > 0) {
-      try {
-        ok = sendFrame(session, frame)
-      } catch (_err) {
-        ok = false
-      }
+    if (session <= 0) {
+      reply.writeString(`ERR:vpn_session=${session},len=${frame.length}`)
+      return
     }
-    reply.writeBoolean(ok)
+    try {
+      const diag = sendFrameDiag(session, frame)
+      reply.writeString(diag.length === 0 ? 'OK' : diag)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `${err}`
+      reply.writeString(`ERR:vpn_throw:${msg}`)
+    }
   }
 
   handleCloseFrameSession(session: number): void {

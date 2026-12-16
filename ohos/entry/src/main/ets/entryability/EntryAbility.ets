@@ -326,15 +326,23 @@ export default class EntryAbility extends FlutterAbility {
   handleSendFrame(session: number, frame: Uint8Array): Promise<boolean> {
     const run = (): Promise<boolean> => {
       return this.connectedRemote().then((remote: rpc.RemoteObject) => {
-        return this.sender.sendBytesWithReply<boolean>(
+        return this.sender.sendBytesWithReply<string>(
           remote,
           RPCType.sendFrame,
           frame,
           (send: rpc.MessageSequence) => {
             send.writeLong(session)
           },
-          (reply: rpc.MessageSequence) => reply.readBoolean(),
-        )
+          (reply: rpc.MessageSequence) => reply.readString(),
+        ).then((status: string) => {
+          if (status === 'OK') {
+            return true
+          }
+          if (status.length === 0) {
+            throw new Error(`VpnExtAbility empty reply (session=${session},len=${frame.length})`)
+          }
+          throw new Error(status)
+        })
       })
     }
     const next = this.frameSendQueue.then(run, run)

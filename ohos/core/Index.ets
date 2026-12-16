@@ -2,6 +2,7 @@ export {
   startCore,
   openSession,
   sendFrame,
+  sendFrameDiag,
   closeSession,
   setPlatformHost,
   adoptFd,
