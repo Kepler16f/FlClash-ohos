@@ -119,7 +119,7 @@ void main() {
         },
         closeSession: (session) async => closed.add(session),
       );
-      addTearDown(channel.dispose);
+      addTearDown(channel.close);
 
       final events = <ChannelEvent>[];
       final sub = channel.events.listen(events.add);
@@ -130,8 +130,10 @@ void main() {
       expect(events.single, isA<ChannelConnected>());
       expect(channel.generation, 1);
 
-      expect(await channel.send(Uint8List.fromList([1, 2, 3])), isTrue);
+      channel.send(Uint8List.fromList([1, 2, 3]));
+      await pumpEventQueue();
       expect(sent.single.$1, 7);
+      expect(sent.single.$2, Uint8List.fromList([1, 2, 3]));
 
       channel.disconnect(StateError('lost'));
       await pumpEventQueue();

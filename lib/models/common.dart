@@ -11,12 +11,10 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:prism_ui/icons/glyph.dart';
 
 import 'clash_config.dart';
+import 'connection_query.dart';
 import 'record_filter.dart';
 
-import 'connection_query.dart';
-
 part 'generated/common.freezed.dart';
-
 part 'generated/common.g.dart';
 
 @freezed
@@ -553,7 +551,9 @@ extension FileInfoFileExt on File {
   Future<DateTime?> _getValidLastModified() async {
     try {
       final value = await lastModified();
-      return value.year > 1970 ? value : fileModifiedTimeFallback?.call(path);
+      return value.year > 1970
+          ? value
+          : await fileModifiedTimeFallback?.call(path);
     } on FileSystemException {
       return fileModifiedTimeFallback?.call(path);
     }
