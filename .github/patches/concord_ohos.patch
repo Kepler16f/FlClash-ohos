@@ -1,0 +1,386 @@
+diff --git a/crates/mitm/Cargo.toml b/crates/mitm/Cargo.toml
+index 878027c..dd458a5 100644
+--- a/crates/mitm/Cargo.toml
++++ b/crates/mitm/Cargo.toml
+@@ -60,7 +60,7 @@ thiserror = { workspace = true }
+ tracing = { workspace = true }
+ rquickjs = { workspace = true, optional = true }
+ 
+-[target.'cfg(target_os = "android")'.dependencies]
++[target.'cfg(any(target_os = "android", target_env = "ohos"))'.dependencies]
+ rquickjs = { workspace = true, optional = true, features = ["bindgen"] }
+ 
+ [dev-dependencies]
+diff --git a/crates/platform/src/clock.rs b/crates/platform/src/clock.rs
+index aeb1531..73207c6 100644
+--- a/crates/platform/src/clock.rs
++++ b/crates/platform/src/clock.rs
+@@ -49,7 +49,7 @@ pub fn local_utc_offset(_unix: i64) -> i32 {
+ }
+ 
+ /// Android's app seccomp policy kills the process on `settimeofday` rather than failing it.
+-#[cfg(all(unix, not(target_os = "android")))]
++#[cfg(all(unix, not(any(target_os = "android", target_env = "ohos"))))]
+ pub fn set_system_time(time: std::time::SystemTime) -> std::io::Result<()> {
+     let since = time
+         .duration_since(std::time::UNIX_EPOCH)
+@@ -97,7 +97,7 @@ pub fn set_system_time(time: std::time::SystemTime) -> std::io::Result<()> {
+     Ok(())
+ }
+ 
+-#[cfg(not(any(all(unix, not(target_os = "android")), windows)))]
++#[cfg(not(any(all(unix, not(any(target_os = "android", target_env = "ohos"))), windows)))]
+ pub fn set_system_time(_time: std::time::SystemTime) -> std::io::Result<()> {
+     Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+ }
+diff --git a/crates/platform/src/sockopt.rs b/crates/platform/src/sockopt.rs
+index 5ec4d35..d8d6232 100644
+--- a/crates/platform/src/sockopt.rs
++++ b/crates/platform/src/sockopt.rs
+@@ -75,7 +75,7 @@ pub fn send_space<T: ?Sized>(_stream: &T) -> Option<usize> {
+ 
+ /// Whether TCP keep-alive may be turned on; mihomo keeps it off on Android whatever the profile
+ /// says (`component/keepalive/tcp_keepalive.go::SetDisableKeepAlive`).
+-pub const KEEP_ALIVE: bool = !cfg!(target_os = "android");
++pub const KEEP_ALIVE: bool = !cfg!(any(target_os = "android", target_env = "ohos"));
+ 
+ /// Whether a nonblocking TCP write goes through [`try_send_vectored`] instead of the stream's own.
+ pub const TRY_SEND_VECTORED: bool = cfg!(target_os = "linux");
+diff --git a/crates/tun/Cargo.toml b/crates/tun/Cargo.toml
+index bb94da8..f103359 100644
+--- a/crates/tun/Cargo.toml
++++ b/crates/tun/Cargo.toml
+@@ -51,7 +51,7 @@ windows-sys = { workspace = true, features = [
+ [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+ mio = { workspace = true }
+ 
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ rtnetlink = { workspace = true }
+ 
+ [dev-dependencies]
+diff --git a/crates/tun/src/device/mod.rs b/crates/tun/src/device/mod.rs
+index 25d0f8d..30af7b2 100644
+--- a/crates/tun/src/device/mod.rs
++++ b/crates/tun/src/device/mod.rs
+@@ -3,17 +3,18 @@ use std::task::{Context, Poll, ready};
+ 
+ use crate::options::TunOptions;
+ 
+-#[cfg(target_os = "android")]
++#[cfg(any(target_os = "android", target_env = "ohos"))]
+ mod android;
+ #[cfg(target_os = "macos")]
+ mod apple;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub(crate) use self::linux::add_ipv4_addresses;
+ #[cfg(not(any(
+-    target_os = "linux",
++    all(target_os = "linux", not(target_env = "ohos")),
+     target_os = "android",
++    target_env = "ohos",
+     target_os = "macos",
+     windows
+ )))]
+@@ -228,13 +229,13 @@ pub struct TunDevice {
+     inner: DeviceIo,
+     name: String,
+     index: Option<u32>,
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     offload: linux::Offload,
+ }
+ 
+ impl TunDevice {
+     /// Whether [`create`](Self::create) turns on offload where the kernel supports it.
+-    pub const OFFLOADS: bool = cfg!(target_os = "linux");
++    pub const OFFLOADS: bool = cfg!(all(target_os = "linux", not(target_env = "ohos")));
+ 
+     /// Creates the interface with every address of `options`, except further IPv4 addresses on
+     /// Linux, which take netlink and are added by `TunRunner::start`. The builder takes the
+@@ -243,9 +244,9 @@ impl TunDevice {
+     /// `:112`). On Linux an address already there is skipped (`tun_linux.go:185`, `:194`). A
+     /// failure drops the device, and the interface with the addresses already added
+     /// goes with it.
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     pub fn create(options: &TunOptions) -> io::Result<Self> {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         match Self::build(options, true) {
+             Ok(device) => return Ok(device),
+             Err(err) => {
+@@ -255,9 +256,9 @@ impl TunDevice {
+         Self::build(options, false)
+     }
+ 
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     #[cfg_attr(
+-        not(target_os = "linux"),
++        not(all(target_os = "linux", not(target_env = "ohos"))),
+         allow(unused_variables, reason = "offload is Linux-only")
+     )]
+     fn build(options: &TunOptions, offload: bool) -> io::Result<Self> {
+@@ -269,11 +270,11 @@ impl TunDevice {
+         // does (`tun_windows.go:155-164`).
+         #[cfg(windows)]
+         let mut builder = tun_rs::DeviceBuilder::new().mtu_v4(mtu);
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         let queues = concord_common::task::runtime_workers().unwrap_or_else(|| {
+             std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+         });
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             builder = builder.offload(offload).multi_queue(queues > 1);
+         }
+@@ -312,7 +313,7 @@ impl TunDevice {
+         for prefix in options.inet6_address.iter().skip(1) {
+             if let std::net::IpAddr::V6(addr) = prefix.addr() {
+                 match device.add_address_v6(addr, prefix.len()) {
+-                    #[cfg(target_os = "linux")]
++                    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                     Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+                     other => other?,
+                 }
+@@ -320,7 +321,7 @@ impl TunDevice {
+         }
+         #[cfg(windows)]
+         self::windows::add_ipv4_addresses(device.if_index()?, &options.inet4_address)?;
+-        #[cfg(not(any(target_os = "linux", windows)))]
++        #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), windows)))]
+         for prefix in options.inet4_address.iter().skip(1) {
+             if let std::net::IpAddr::V4(addr) = prefix.addr() {
+                 device.add_address_v4(addr, prefix.len())?;
+@@ -329,11 +330,11 @@ impl TunDevice {
+         #[cfg(windows)]
+         set_windows_dns(&device, options)?;
+         #[cfg_attr(
+-            not(target_os = "linux"),
++            not(all(target_os = "linux", not(target_env = "ohos"))),
+             allow(unused_mut, reason = "offload is Linux-only")
+         )]
+         let mut tun = Self::wrap(device);
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         if offload {
+             use std::os::fd::AsRawFd;
+ 
+@@ -343,14 +344,14 @@ impl TunDevice {
+                 tun.offload.segment_limit = crate::vnet::SEGMENT_LIMIT;
+             }
+         }
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             tun.offload.queues = queues;
+         }
+         Ok(tun)
+     }
+ 
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_env = "ohos"))]
+     pub fn create(_options: &TunOptions) -> io::Result<Self> {
+         Err(io::Error::new(
+             io::ErrorKind::Unsupported,
+@@ -382,15 +383,15 @@ impl TunDevice {
+                 tracing::warn!("utun pending-packet limit not set: {err}");
+             }
+         }
+-        #[cfg(not(target_os = "android"))]
++        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+         let (name, index) = (inner.name().unwrap_or_default(), inner.if_index().ok());
+-        #[cfg(target_os = "android")]
++        #[cfg(any(target_os = "android", target_env = "ohos"))]
+         let (name, index) = (String::new(), None);
+         TunDevice {
+             inner: DeviceIo::Tokio(inner),
+             name,
+             index,
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+             offload: linux::Offload::default(),
+         }
+     }
+@@ -432,7 +433,7 @@ pub(crate) struct Keeper {
+     pub(crate) _held: Option<Box<dyn Send + Sync>>,
+ }
+ 
+-#[cfg(all(test, target_os = "linux"))]
++#[cfg(all(test, target_os = "linux", not(target_env = "ohos")))]
+ mod tests {
+     use std::process::Command;
+ 
+diff --git a/crates/tun/src/device/queued.rs b/crates/tun/src/device/queued.rs
+index ef657c6..2124caf 100644
+--- a/crates/tun/src/device/queued.rs
++++ b/crates/tun/src/device/queued.rs
+@@ -25,7 +25,7 @@ macro_rules! queued_device {
+             };
+             let budget = ready!(tokio::task::coop::poll_proceed(cx));
+             let result = ready.write_now(|| {
+-                #[cfg(target_os = "linux")]
++                #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                 if self.offload.vnet {
+                     let header = crate::vnet::header_for(packet, 0);
+                     let parts = [IoSlice::new(&header), IoSlice::new(packet)];
+diff --git a/crates/tun/src/lib.rs b/crates/tun/src/lib.rs
+index 752ecdd..c898e69 100644
+--- a/crates/tun/src/lib.rs
++++ b/crates/tun/src/lib.rs
+@@ -8,7 +8,7 @@ mod reactor;
+ pub mod route;
+ mod runner;
+ mod stack;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod vnet;
+ #[cfg(windows)]
+ mod wintun;
+diff --git a/crates/tun/src/options.rs b/crates/tun/src/options.rs
+index 31fa54c..96643e5 100644
+--- a/crates/tun/src/options.rs
++++ b/crates/tun/src/options.rs
+@@ -207,7 +207,7 @@ impl TunOptions {
+ 
+     /// A macOS utun is named by its kernel unit, so any other name is left for the kernel to pick,
+     /// as mihomo picks one itself.
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     pub(crate) fn device_name(&self, os: crate::route::Os) -> Option<&str> {
+         let name = self.device.as_deref().filter(|name| !name.is_empty())?;
+         let named_by_unit = name
+@@ -254,7 +254,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[cfg(not(target_os = "android"))]
++    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+     fn macos_leaves_a_name_that_is_not_a_utun_unit_to_the_kernel() {
+         use crate::route::Os;
+ 
+diff --git a/crates/tun/src/route/linux.rs b/crates/tun/src/route/linux.rs
+index 75bfbed..a771eb7 100644
+--- a/crates/tun/src/route/linux.rs
++++ b/crates/tun/src/route/linux.rs
+@@ -9,7 +9,7 @@ use crate::options::{Prefix, TunOptions};
+ 
+ const REDIRECT_RULE_PRIORITY: u32 = 1;
+ 
+-#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "Linux runtime"))]
++#[cfg_attr(not(all(target_os = "linux", not(target_env = "ohos"))), allow(dead_code, reason = "Linux runtime"))]
+ pub(crate) fn next_rule_priority(priorities: impl IntoIterator<Item = u32>) -> u32 {
+     priorities
+         .into_iter()
+@@ -275,10 +275,10 @@ fn build_rules(opt: &TunOptions, name: &str, table: u32, r: RuleRange) -> Vec<Ru
+     cur.finish(r)
+ }
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use netlink::NetlinkBackend;
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod netlink {
+     use std::io;
+     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+@@ -1096,7 +1096,7 @@ mod tests {
+         assert_eq!(rules.iter().filter_map(fixed).max(), Some(510));
+     }
+ 
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     #[test]
+     fn rule_selectors_carry_the_selectors_without_the_priority() {
+         use rtnetlink::packet_route::rule::RuleAttribute;
+diff --git a/crates/tun/src/route/mod.rs b/crates/tun/src/route/mod.rs
+index 5d06515..884749e 100644
+--- a/crates/tun/src/route/mod.rs
++++ b/crates/tun/src/route/mod.rs
+@@ -37,7 +37,7 @@ pub use linux::plan_linux;
+ pub use ranges::{excluded_uids, subtract};
+ pub use strict::{Cond, FilterSpec, Layer, StrictRoute, Verdict};
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::NetlinkBackend;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -238,7 +238,7 @@ pub enum Os {
+ 
+ impl Os {
+     pub fn current() -> Os {
+-        if cfg!(target_os = "linux") {
++        if cfg!(all(target_os = "linux", not(target_env = "ohos"))) {
+             Os::Linux
+         } else if cfg!(target_os = "macos") {
+             Os::MacOs
+diff --git a/crates/tun/src/runner.rs b/crates/tun/src/runner.rs
+index dc2f3c6..84bb712 100644
+--- a/crates/tun/src/runner.rs
++++ b/crates/tun/src/runner.rs
+@@ -81,10 +81,10 @@ impl RouteBackend for BoxedBackend {
+     }
+ }
+ 
+-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
+ struct NullBackend;
+ 
+-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
+ #[async_trait]
+ impl RouteBackend for NullBackend {
+     async fn apply(&mut self, _op: Op, _step: &Step) -> io::Result<()> {
+@@ -93,11 +93,11 @@ impl RouteBackend for NullBackend {
+ }
+ 
+ #[cfg_attr(
+-    not(target_os = "linux"),
++    not(all(target_os = "linux", not(target_env = "ohos"))),
+     allow(unused_variables, reason = "only netlink drives a connection")
+ )]
+ fn platform_backend(tasks: &Tasks) -> io::Result<BoxedBackend> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         Ok(Box::new(route::NetlinkBackend::connect(tasks)?))
+     }
+@@ -105,7 +105,7 @@ fn platform_backend(tasks: &Tasks) -> io::Result<BoxedBackend> {
+     {
+         Ok(Box::new(route::ManagerBackend::default()))
+     }
+-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
++    #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
+     {
+         Ok(Box::new(NullBackend))
+     }
+@@ -171,7 +171,7 @@ fn failed(step: StartStep, err: &io::Error) -> StartError {
+ /// first go on through netlink once it exists.
+ async fn create_device(options: &TunOptions) -> io::Result<TunDevice> {
+     let device = TunDevice::create(options)?;
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let index = device
+             .index()
+diff --git a/xtask/src/dist.rs b/xtask/src/dist.rs
+index 066e22d..f36c164 100644
+--- a/xtask/src/dist.rs
++++ b/xtask/src/dist.rs
+@@ -87,7 +87,7 @@ fn parse(args: Vec<String>) -> Result<Options, String> {
+ }
+ 
+ fn android(target: &str) -> bool {
+-    target.contains("-android")
++    target.contains("-android") || target.contains("-ohos")
+ }
+ 
+ fn build(options: &Options) -> Result<Built, String> {

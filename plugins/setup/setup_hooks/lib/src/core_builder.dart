@@ -8,12 +8,14 @@ import 'package:path/path.dart' as p;
 import 'build.dart';
 import 'error.dart';
 import 'logging.dart';
+import 'options.dart' as options;
 import 'target.dart';
 
 typedef CoreBuildFunction = Future<BuildReport> Function(BuildRequest request);
 
 final _log = Logger('setup_hooks');
 
+/// CI sets `build_assets: false` for `flutter test`; no test loads the Core.
 bool buildsAssets(BuildInput input) =>
     input.userDefines['build_assets'] != false;
 
@@ -83,53 +85,45 @@ final class CoreBuilder implements Builder {
     }
     output.dependencies.addAll([
       for (final path in report.inputs) Uri.file(path),
-      for (final path in report.outputDirectories) Uri.directory(path),
+      for (final path in report.inputDirectories) Uri.directory(path),
+      Uri.directory(report.outputDirectory),
+      Uri.file(report.current),
     ]);
   }
 
   BuildRequest? requestFor(BuildInput input) {
     if (!input.config.buildCodeAssets) return null;
     final code = input.config.code;
-    if (code.targetOS != OS.ohos) return null;
-    final goarch = switch (code.targetArchitecture) {
-      Architecture.arm => 'arm',
-      Architecture.arm64 => 'arm64',
-      Architecture.x64 => 'amd64',
-      final other => throw BuildException(
-        'No Core build for openharmony $other',
-      ),
-    };
-    final target = Target.resolve(platform: 'openharmony', goarch: goarch);
+    // Android's Core is the library the :core Gradle module builds.
+    if (!const [OS.linux, OS.macOS, OS.windows].contains(code.targetOS)) {
+      return null;
+    }
+    final target = Target(code.targetOS, code.targetArchitecture);
+    // Fails here, before any build, for an architecture without a Core.
+    target.triple;
+
     final rootDir = repositoryRoot(input);
+    final concordDir = options.BuildConfig.load(rootDir: rootDir).concordDir;
+    if (!Directory(p.join(rootDir, concordDir)).existsSync()) {
+      throw InfraError(
+        message: 'The Concord workspace $concordDir is missing from $rootDir',
+      );
+    }
     return BuildRequest(
       rootDir: rootDir,
       harnessDir: p.join(p.fromUri(input.packageRoot), 'setup_hooks'),
       target: target,
-      openHarmonyToolchain: _openHarmonyToolchain(code),
     );
-  }
-
-  OpenHarmonyToolchain _openHarmonyToolchain(CodeConfig code) {
-    final compiler = code.cCompiler?.compiler;
-    if (compiler == null) {
-      throw InfraError(
-        message:
-            'Flutter passed no NDK C compiler to the setup build hook; '
-            'install the NDK version ohos/build-profile.json5 names',
-      );
-    }
-    return OpenHarmonyToolchain(clangDirectory: p.dirname(p.fromUri(compiler)));
   }
 
   String repositoryRoot(BuildInput input) {
     final packageRoot = p.fromUri(input.packageRoot);
     final rootDir = p.normalize(p.join(packageRoot, '..', '..'));
-    if (!Directory(p.join(rootDir, 'core')).existsSync() ||
-        !File(p.join(rootDir, 'pubspec.yaml')).existsSync()) {
+    if (!File(p.join(rootDir, 'pubspec.yaml')).existsSync()) {
       throw InfraError(
         message:
             'The setup package must live at plugins/setup of the FlClash '
-            'repository; $rootDir has no core/ and pubspec.yaml',
+            'repository; $rootDir has no pubspec.yaml',
       );
     }
     return rootDir;

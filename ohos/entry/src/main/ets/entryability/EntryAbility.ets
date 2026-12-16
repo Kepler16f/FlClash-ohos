@@ -12,7 +12,6 @@ import { Lock } from '../utils/Lock'
 import { publishEvent } from '../utils/Event'
 import { ChunkedSender, ChunkedReader } from '../utils/Rpc'
 import { hiAppEvent } from '@kit.PerformanceAnalysisKit'
-import { util } from '@kit.ArkTS'
 import ServicePlugin from '../plugins/ServicePlugin'
 import AbilityConstant from '@ohos.app.ability.AbilityConstant'
 import AppPlugin from '../plugins/AppPlugin'
@@ -37,10 +36,41 @@ export class CallbackStub extends rpc.RemoteObject {
   onRemoteMessageRequest(code: number, send: rpc.MessageSequence, reply: rpc.MessageSequence, option: rpc.MessageOption): boolean | Promise<boolean> {
     const data = this.reader.read(send)
     if (data !== null) {
-      if (this.getDescriptor() === 'invokeMethod' || this.getDescriptor() === 'setEventListener') {
-        this.onResult(util.TextEncoder.create().encodeInto(data))
+      this.onResult(data)
+    }
+    return true
+  }
+}
+
+export class FrameStub extends rpc.RemoteObject {
+  private onFrame: (session: number, data: Uint8Array) => void
+  private reader: ChunkedReader = new ChunkedReader()
+  private session: number = 0
+  private pending: Uint8Array[] = []
+
+  constructor(descriptor: string, onFrame: (session: number, data: Uint8Array) => void) {
+    super(descriptor)
+    this.onFrame = onFrame
+  }
+
+  bindSession(session: number): void {
+    this.session = session
+    if (session > 0 && this.pending.length > 0) {
+      const queued = this.pending
+      this.pending = []
+      for (let i = 0; i < queued.length; i++) {
+        this.onFrame(session, queued[i])
+      }
+    }
+  }
+
+  onRemoteMessageRequest(code: number, send: rpc.MessageSequence, reply: rpc.MessageSequence, option: rpc.MessageOption): boolean | Promise<boolean> {
+    const bytes = this.reader.readBytes(send)
+    if (bytes !== null) {
+      if (this.session > 0) {
+        this.onFrame(this.session, bytes)
       } else {
-        this.onResult(data)
+        this.pending.push(bytes)
       }
     }
     return true
@@ -75,6 +105,7 @@ export default class EntryAbility extends FlutterAbility {
   }
   private crashed: boolean = false
   private linkPlugin: LinkPlugin = new LinkPlugin()
+  private activeSessions: Set<number> = new Set<number>()
 
   configureFlutterEngine(flutterEngine: FlutterEngine): void {
     super.configureFlutterEngine(flutterEngine)
@@ -170,6 +201,7 @@ export default class EntryAbility extends FlutterAbility {
             return
           }
           this.connecting = undefined
+          this.activeSessions.clear()
           this.unlock?.()
           this.unlock = undefined
           this.onDisconnected?.(`${elementName.abilityName} disconnected unexpectedly`)
@@ -201,6 +233,7 @@ export default class EntryAbility extends FlutterAbility {
     const active = this.connecting
     if (!active) return Promise.resolve()
     this.connecting = undefined
+    this.activeSessions.clear()
     this.disconnecting = active.then((connection: Connection) => {
       this.connectionGeneration++
       return this.context.disconnectServiceExtensionAbility(connection.id)
@@ -238,14 +271,15 @@ export default class EntryAbility extends FlutterAbility {
     })
   }
 
-  handleInit(callbackStub: CallbackStub): Promise<rpc.RequestResult> {
+  handleInit(): Promise<string> {
     return this.ensureConnected().then((remote: rpc.RemoteObject) => {
       const options = new rpc.MessageOption()
       const send = rpc.MessageSequence.create()
       const reply = rpc.MessageSequence.create()
-      options.setAsync(true)
-      send.writeRemoteObject(callbackStub)
-      return remote.sendMessageRequest(RPCType.setEventListener, send, reply, options).finally(() => {
+      options.setAsync(false)
+      return remote.sendMessageRequest(RPCType.initCore, send, reply, options).then((requestResult: rpc.RequestResult) => {
+        return requestResult.reply.readString()
+      }).finally(() => {
         send.reclaim()
         reply.reclaim()
       })
@@ -253,13 +287,57 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleShutdown(): Promise<void> {
-    return this.disconnect()
+    const sessions = Array.from(this.activeSessions.values())
+    this.activeSessions.clear()
+    const closes = sessions.map((session: number) => this.handleCloseFrameSession(session).catch(() => {
+    }))
+    return Promise.all(closes).then(() => this.disconnect())
   }
 
-  handleInvokeMethod(data: string, callbackStub: CallbackStub): Promise<rpc.RequestResult> {
+  handleOpenFrameSession(onFrame: (session: number, data: Uint8Array) => void): Promise<number> {
     return this.connectedRemote().then((remote: rpc.RemoteObject) => {
-      return this.sender.send(remote, RPCType.invokeMethod, data, (send: rpc.MessageSequence) => {
-        send.writeRemoteObject(callbackStub)
+      const stub = new FrameStub('frameSession', onFrame)
+      const options = new rpc.MessageOption()
+      const send = rpc.MessageSequence.create()
+      const reply = rpc.MessageSequence.create()
+      options.setAsync(false)
+      send.writeRemoteObject(stub)
+      return remote.sendMessageRequest(RPCType.openFrameSession, send, reply, options).then((requestResult: rpc.RequestResult) => {
+        const session = requestResult.reply.readLong()
+        if (session > 0) {
+          stub.bindSession(session)
+          this.activeSessions.add(session)
+        }
+        return session
+      }).finally(() => {
+        send.reclaim()
+        reply.reclaim()
+      })
+    })
+  }
+
+  handleSendFrame(session: number, frame: Uint8Array): Promise<boolean> {
+    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
+      return this.sender.sendBytes(remote, RPCType.sendFrame, frame, (send: rpc.MessageSequence) => {
+        send.writeLong(session)
+      }).then((requestResult: rpc.RequestResult) => {
+        return requestResult.reply.readBoolean()
+      })
+    })
+  }
+
+  handleCloseFrameSession(session: number): Promise<void> {
+    this.activeSessions.delete(session)
+    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
+      const options = new rpc.MessageOption()
+      const send = rpc.MessageSequence.create()
+      const reply = rpc.MessageSequence.create()
+      options.setAsync(true)
+      send.writeLong(session)
+      return remote.sendMessageRequest(RPCType.closeFrameSession, send, reply, options).then(() => {
+      }).finally(() => {
+        send.reclaim()
+        reply.reclaim()
       })
     })
   }

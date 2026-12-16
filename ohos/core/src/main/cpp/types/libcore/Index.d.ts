@@ -1,12 +1,6 @@
-export const invokeMethod: (onResult: (data: string) => void, parasChar: string) => void;
-export const startTUN: (protect: (fd: number) => Promise<void>, resolveUid: (protocol: number, source: string, target: string) => number, fd: number, stackChar: string, addressChar: string, dnsChar: string, optionsChar: string) => Promise<boolean>;
-export const quickSetup: (onResult: (data: string) => void, initParamsChar: string, setupParamsChar: string) => void;
-export const setEventListener: (listener?: (data: string) => void) => void;
-export const getTotalTraffic: (onlyStatisticsProxy: boolean) => string;
-export const getTraffic: (onlyStatisticsProxy: boolean) => string;
-export const stopTun: () => Promise<void>;
-export const startListener: () => void;
-export const stopListener: () => void;
-export const forceGC: () => void;
-export const updateDns: (s: string) => void;
-export const resetNetwork: () => void;
+export const startCore: () => number;
+export const openSession: (onFrame: (frame: Uint8Array) => void) => number;
+export const sendFrame: (session: number, frame: Uint8Array) => boolean;
+export const closeSession: (session: number) => void;
+export const setPlatformHost: (protect: ((fd: number) => Promise<boolean> | boolean) | null) => number;
+export const adoptFd: (fd: number) => number;

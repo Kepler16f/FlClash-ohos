@@ -7,3 +7,4 @@ export 'ohos_visual.dart';
 export 'on_demand.dart';
 export 'route_state.dart';
 export 'state.dart';
+export 'tailnet.dart';

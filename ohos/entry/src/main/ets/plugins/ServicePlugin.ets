@@ -6,7 +6,7 @@ import {
   MethodChannel,
   MethodResult,
 } from '@ohos/flutter_ohos'
-import { CallbackStub, ResultStub } from '../entryability/EntryAbility'
+import { ResultStub } from '../entryability/EntryAbility'
 import { State, VpnOptions } from '../models/State'
 import { publishEvent } from '../utils/Event'
 import { globalState, RunState } from '../GlobalState'
@@ -15,7 +15,6 @@ import EntryAbility from '../entryability/EntryAbility'
 export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
   private parent: EntryAbility
   private channel: MethodChannel | undefined
-  private coreChannel: MethodChannel | undefined
   private pending: ((runTime: number) => void) | undefined
   private runtimeRevision: number = 0
 
@@ -30,16 +29,11 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
   onAttachedToEngine(binding: FlutterPluginBinding): void {
     this.channel = new MethodChannel(binding.getBinaryMessenger(), 'com.follow.clash/service')
     this.channel.setMethodCallHandler(this)
-    this.coreChannel = new MethodChannel(binding.getBinaryMessenger(), 'com.follow.clash/core')
-    this.coreChannel.setMethodCallHandler(this)
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
     if (this.channel != null) {
       this.channel.setMethodCallHandler(null)
-    }
-    if (this.coreChannel != null) {
-      this.coreChannel.setMethodCallHandler(null)
     }
   }
 
@@ -51,8 +45,14 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
       case 'shutdown':
         this.shutdown(result)
         break
-      case 'invokeMethod':
-        this.invokeMethod(call, result)
+      case 'openFrameSession':
+        this.openFrameSession(result)
+        break
+      case 'sendFrame':
+        this.sendFrame(call, result)
+        break
+      case 'closeFrameSession':
+        this.closeFrameSession(call, result)
         break
       case 'getRunTime':
         this.getRunTime(result)
@@ -72,16 +72,6 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   private initialize(result: MethodResult): void {
-    const callbackStub = new CallbackStub('setEventListener', (data: string | Uint8Array) => {
-      this.channel?.invokeMethod('event', data)
-    })
-    this.parent.handleInit(callbackStub).then(() => {
-      result.success('')
-    }).catch((err: Error) => {
-      this.parent.handleShutdown().finally(() => {
-        result.success(err.message ?? `${err}`)
-      })
-    })
     this.parent.setOnDisconnected((message: string) => {
       this.runtimeRevision++
       this.pending?.(0)
@@ -89,6 +79,19 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
       globalState.runState = RunState.stop
       this.channel?.invokeMethod('disconnected', message)
       publishEvent('SERVICE_STOP', '')
+    })
+    this.parent.handleInit().then((error: string) => {
+      if (error.length > 0) {
+        this.parent.handleShutdown().finally(() => {
+          result.success(error)
+        })
+      } else {
+        result.success('')
+      }
+    }).catch((err: Error) => {
+      this.parent.handleShutdown().finally(() => {
+        result.success(err.message ?? `${err}`)
+      })
     })
   }
 
@@ -107,14 +110,46 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
     result.success('')
   }
 
-  private invokeMethod(call: MethodCall, result: MethodResult): void {
-    const callbackStub = new CallbackStub('invokeMethod', (data: string | Uint8Array) => {
-      result.success(data)
+  private openFrameSession(result: MethodResult): void {
+    this.parent.handleOpenFrameSession((session: number, frame: Uint8Array) => {
+      const payload = new Map<string, Object>()
+      payload.set('session', session)
+      payload.set('frame', frame)
+      this.channel?.invokeMethod('frame', payload)
+    }).then((session: number) => {
+      result.success(session)
+    }).catch((err: Error) => {
+      console.log(`Open Concord session failed: ${err.message ?? err}`)
+      result.success(0)
     })
-    this.parent.handleInvokeMethod(call.args, callbackStub).catch((err: Error) => {
-      console.log(`Core RPC failed: ${err.message}`)
-      result.success(null)
+  }
+
+  private sendFrame(call: MethodCall, result: MethodResult): void {
+    const args = call.args as Map<string, Object> | undefined
+    const session = (args?.get('session') as number | undefined) ?? 0
+    const frame = args?.get('frame') as Uint8Array | undefined
+    if (session <= 0 || !frame) {
+      result.success(false)
+      return
+    }
+    this.parent.handleSendFrame(session, frame).then((ok: boolean) => {
+      result.success(ok)
+    }).catch((err: Error) => {
+      console.log(`Send Concord frame failed: ${err.message ?? err}`)
+      result.success(false)
     })
+  }
+
+  private closeFrameSession(call: MethodCall, result: MethodResult): void {
+    const session = typeof call.args === 'number' ? call.args : 0
+    if (session > 0) {
+      this.parent.handleCloseFrameSession(session).catch(() => {
+      }).finally(() => {
+        result.success(null)
+      })
+      return
+    }
+    result.success(null)
   }
 
   private transition(running: boolean, result: MethodResult): void {

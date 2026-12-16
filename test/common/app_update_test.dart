@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:fl_clash/common/app_update.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 
 void main() {
   String? nameOn(Abi abi, {required bool replaceable}) {
@@ -73,6 +74,10 @@ void main() {
     );
   });
 
+  test('a test runner outside an app bundle has nothing to replace', () {
+    expect(selfUpdateAsset, isNull);
+  });
+
   group('releaseChecksum', () {
     const digest =
         'ff6a953c0f5c12e6bdc97b49428b565b64c4a62d85e50081823ba297407529b1';
@@ -114,5 +119,10 @@ void main() {
 
     expect(arguments, containsAll(['/SILENT', '/SUPPRESSMSGBOXES']));
     expect(arguments, contains('/updatefrom=4242'));
+  });
+
+  test('externalUrlLaunchMode uses external application on OHOS', () {
+    expect(externalUrlLaunchMode(isOhos: true), LaunchMode.externalApplication);
+    expect(externalUrlLaunchMode(isOhos: false), LaunchMode.platformDefault);
   });
 }

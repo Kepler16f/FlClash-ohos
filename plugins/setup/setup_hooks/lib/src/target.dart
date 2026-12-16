@@ -3,63 +3,38 @@ import 'package:code_assets/code_assets.dart';
 import 'error.dart';
 
 class Target {
-  const Target({required this.goos, required this.goarch, required this.abi});
+  const Target(this.os, this.architecture);
 
-  final String goos;
-  final String goarch;
-  final String abi;
+  final OS os;
+  final Architecture architecture;
 
-  static const openHarmonyArm = Target(
-    goos: 'openharmony',
-    goarch: 'arm',
-    abi: 'armeabi-v7a',
-  );
-  static const openHarmonyArm64 = Target(
-    goos: 'openharmony',
-    goarch: 'arm64',
-    abi: 'arm64-v8a',
-  );
-  static const openHarmonyAmd64 = Target(
-    goos: 'openharmony',
-    goarch: 'amd64',
-    abi: 'x86_64',
-  );
+  String get triple => rustTriple(os, architecture);
 
-  static const all = [openHarmonyArm, openHarmonyArm64, openHarmonyAmd64];
+  /// CMake's `FLUTTER_TARGET_PLATFORM`; a macOS app holds one slice, so one key serves either.
+  String get key =>
+      os == OS.macOS ? os.name : '${os.name}-${architecture.name}';
 
-  static List<Target> forPlatform(String platform) =>
-      all.where((target) => target.platformDir == platform).toList();
+  bool get hasHelper => os == OS.linux || os == OS.windows;
 
-  static Target resolve({required String platform, required String goarch}) {
-    for (final target in forPlatform(platform)) {
-      if (target.goarch == goarch) return target;
-    }
-    throw BuildException('No $platform Core target for GOARCH $goarch');
-  }
-
-  bool get isLib => goos == 'openharmony';
-
-  String get platformDir => goos;
-
-  String get ndkTriple => switch (abi) {
-    'armeabi-v7a' => 'armv7a-unknown-linux-ohos',
-    'arm64-v8a' => 'aarch64-unknown-linux-ohos',
-    'x86_64' => 'x86_64-unknown-linux-ohos',
-    _ => throw BuildException('Not an OpenHarmony target: $this'),
-  };
+  String get executableExtension => os == OS.windows ? '.exe' : '';
 
   @override
-  String toString() => '$goos/$goarch';
+  String toString() => '$os/$architecture';
 }
 
-String rustTargetTriple(CodeConfig code) {
-  final arch = switch (code.targetArchitecture) {
+String rustTargetTriple(CodeConfig code) =>
+    rustTriple(code.targetOS, code.targetArchitecture);
+
+String rustTriple(OS os, Architecture architecture) {
+  final arch = switch (architecture) {
     Architecture.arm64 => 'aarch64',
     Architecture.x64 => 'x86_64',
-    Architecture.arm when code.targetOS == OS.ohos => 'armv7',
-    final other => throw BuildException('No Rust target for $other'),
+    Architecture.arm when os == OS.android || os == OS.ohos => 'armv7',
+    final other => throw BuildException('No Rust target for $os $other'),
   };
-  return switch (code.targetOS) {
+  return switch (os) {
+    OS.android when arch == 'armv7' => 'armv7-linux-androideabi',
+    OS.android => '$arch-linux-android',
     OS.ohos => '$arch-unknown-linux-ohos',
     OS.macOS => '$arch-apple-darwin',
     OS.linux => '$arch-unknown-linux-gnu',

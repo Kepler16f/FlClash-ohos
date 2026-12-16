@@ -207,6 +207,25 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
         result.success(info)
         break
       }
+      case 'getDeviceNames': {
+        const names: string[] = []
+        if (deviceInfo.marketName && deviceInfo.marketName.length > 0) {
+          names.push(deviceInfo.marketName)
+        }
+        if (deviceInfo.productModel && deviceInfo.productModel.length > 0 && !names.includes(deviceInfo.productModel)) {
+          names.push(deviceInfo.productModel)
+        }
+        result.success(names)
+        break
+      }
+      case 'getPackageLabel': {
+        result.success('')
+        break
+      }
+      case 'isBootRestoreEnabled':
+      case 'setBootRestore':
+        result.success(false)
+        break
       case 'watchNetwork': {
         const watch = call.args === true
         if (watch) {

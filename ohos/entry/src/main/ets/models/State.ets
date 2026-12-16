@@ -22,7 +22,7 @@ export class VpnOptions {
   allowBypass: boolean = false
   systemProxy: boolean = false
   bypassDomain: string[] = []
-  stack: string = ''
+  routes: string[] = []
   routeAddress: string[] = []
   mtu: number = 0
   congestionController: string = ''

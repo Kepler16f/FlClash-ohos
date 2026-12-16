@@ -6,33 +6,23 @@ import 'package:path/path.dart' as p;
 import 'package:setup_hooks/src/build.dart';
 import 'package:setup_hooks/src/core_builder.dart';
 import 'package:setup_hooks/src/error.dart';
-import 'package:setup_hooks/src/target.dart';
 import 'package:test/test.dart';
 
 void main() {
   late Directory repository;
   late Directory packageRoot;
   late Directory outputShared;
-  late Uri ohosClang;
 
   setUp(() {
     repository = Directory.systemTemp.createTempSync('setup_core_builder_');
     repository = Directory(repository.resolveSymbolicLinksSync());
-    File(p.join(repository.path, 'pubspec.yaml'))
-        .writeAsStringSync('name: x\n');
-    Directory(p.join(repository.path, 'core')).createSync();
+    File(
+      p.join(repository.path, 'pubspec.yaml'),
+    ).writeAsStringSync('name: x\n');
+    Directory(p.join(repository.path, 'concord')).createSync();
     packageRoot = Directory(p.join(repository.path, 'plugins', 'setup'))
       ..createSync(recursive: true);
     outputShared = Directory(p.join(repository.path, 'out'))..createSync();
-    ohosClang = Uri.file(
-      p.join(
-        repository.path,
-        'ndk',
-        'llvm',
-        'bin',
-        'aarch64-unknown-linux-ohos-clang',
-      ),
-    );
   });
 
   tearDown(() {
@@ -74,59 +64,87 @@ void main() {
                 archiver: compiler.resolve('llvm-ar'),
                 linker: compiler.resolve('ld.lld'),
               ),
+        android: os == OS.android ? AndroidCodeConfig(targetNdkApi: 23) : null,
       ).setupBuildInput(builder);
     }
     return builder.build();
   }
 
   group('requestFor', () {
-    test('returns null without code assets or on non-OHOS targets', () {
+    test('has nothing to build without code assets or on iOS', () {
       const builder = CoreBuilder();
 
       expect(
         builder.requestFor(
           buildInput(
-            os: OS.ohos,
-            architecture: Architecture.arm64,
+            os: OS.linux,
+            architecture: Architecture.x64,
             codeAssets: false,
-            compiler: ohosClang,
           ),
         ),
         isNull,
       );
       expect(
         builder.requestFor(
-          buildInput(os: OS.linux, architecture: Architecture.x64),
+          buildInput(os: OS.iOS, architecture: Architecture.arm64),
         ),
         isNull,
       );
     });
 
-    test('resolves the repository, target and NDK toolchain for OHOS', () {
+    test('resolves the repository and target from the hook input', () {
       final request = const CoreBuilder().requestFor(
-        buildInput(
-          os: OS.ohos,
-          architecture: Architecture.arm64,
-          compiler: ohosClang,
-        ),
+        buildInput(os: OS.linux, architecture: Architecture.x64),
       )!;
 
       expect(request.rootDir, repository.path);
       expect(request.harnessDir, p.join(packageRoot.path, 'setup_hooks'));
-      expect(request.target, Target.openHarmonyArm64);
-      expect(request.openHarmonyToolchain, isNotNull);
+      expect(request.target.os, OS.linux);
+      expect(request.target.architecture, Architecture.x64);
     });
 
-    test('rejects an unsupported OHOS architecture', () {
+    test('builds whichever macOS slice Flutter asks for', () {
+      for (final architecture in [Architecture.arm64, Architecture.x64]) {
+        final request = const CoreBuilder().requestFor(
+          buildInput(os: OS.macOS, architecture: architecture),
+        )!;
+
+        expect(request.target.architecture, architecture);
+      }
+    });
+
+    test('leaves Android to the :core Gradle module', () {
+      final bin = p.join(repository.path, 'ndk', 'prebuilt', 'host', 'bin');
+
       expect(
-        () => const CoreBuilder().requestFor(
+        const CoreBuilder().requestFor(
           buildInput(
-            os: OS.ohos,
-            architecture: Architecture.ia32,
-            compiler: ohosClang,
+            os: OS.android,
+            architecture: Architecture.arm64,
+            compiler: Uri.file(p.join(bin, 'clang')),
           ),
         ),
+        isNull,
+      );
+    });
+
+    test('rejects an architecture without a Core', () {
+      expect(
+        () => const CoreBuilder().requestFor(
+          buildInput(os: OS.windows, architecture: Architecture.ia32),
+        ),
         throwsA(isA<BuildException>()),
+      );
+    });
+
+    test('fails when the Concord workspace is missing', () {
+      Directory(p.join(repository.path, 'concord')).deleteSync();
+
+      expect(
+        () => const CoreBuilder().requestFor(
+          buildInput(os: OS.linux, architecture: Architecture.x64),
+        ),
+        throwsA(isA<InfraError>()),
       );
     });
 
@@ -138,9 +156,8 @@ void main() {
       expect(
         () => const CoreBuilder().requestFor(
           buildInput(
-            os: OS.ohos,
-            architecture: Architecture.arm64,
-            compiler: ohosClang,
+            os: OS.linux,
+            architecture: Architecture.x64,
             package: elsewhere,
           ),
         ),
@@ -151,46 +168,63 @@ void main() {
 
   group('run', () {
     test(
-      'reports read files and written directories as dependencies',
+      'reports read files, listed directories and written directories as dependencies',
       () async {
-        final goFile = p.join(repository.path, 'core', 'lib.go');
-        final coreDir = p.join(
-          repository.path,
-          'libclash',
-          'openharmony',
-          'arm64-v8a',
-        );
+        final manifest = p.join(repository.path, 'concord', 'Cargo.toml');
+        final sources = p.join(repository.path, 'concord', 'xtask', 'src');
+        final coreDir = p.join(repository.path, 'libclash', 'linux-x64');
+        final set = p.join(coreDir, '0123456789abcdef');
+        final current = p.join(coreDir, 'current');
         BuildRequest? seen;
         final builder = CoreBuilder(
           build: (request) async {
             seen = request;
             return BuildReport(
-              inputs: [goFile],
-              outputs: [p.join(coreDir, 'libclash.so')],
-              rebuilt: true,
+              inputs: [manifest],
+              inputDirectories: [sources],
+              outputDirectory: set,
+              current: current,
             );
           },
         );
         final output = BuildOutputBuilder();
 
         await builder.run(
-          input: buildInput(
-            os: OS.ohos,
-            architecture: Architecture.arm64,
-            compiler: ohosClang,
-          ),
+          input: buildInput(os: OS.linux, architecture: Architecture.x64),
           output: output,
         );
 
-        expect(seen?.target, Target.openHarmonyArm64);
+        expect(seen?.target.os, OS.linux);
+        expect(seen?.target.architecture, Architecture.x64);
         expect(BuildOutput(output.json).dependencies, [
-          Uri.file(goFile),
-          Uri.directory(coreDir),
+          Uri.file(manifest),
+          Uri.directory(sources),
+          Uri.directory(set),
+          Uri.file(current),
         ]);
       },
     );
 
-    test('skips the build when build_assets is false', () async {
+    test('declares no dependencies when nothing is built', () async {
+      var built = false;
+      final builder = CoreBuilder(
+        build: (_) async {
+          built = true;
+          throw StateError('unreachable');
+        },
+      );
+      final output = BuildOutputBuilder();
+
+      await builder.run(
+        input: buildInput(os: OS.iOS, architecture: Architecture.arm64),
+        output: output,
+      );
+
+      expect(built, isFalse);
+      expect(BuildOutput(output.json).dependencies, isEmpty);
+    });
+
+    test('skips the build when the user-define asks for it', () async {
       var built = false;
       final builder = CoreBuilder(
         build: (_) async {
@@ -202,9 +236,8 @@ void main() {
 
       await builder.run(
         input: buildInput(
-          os: OS.ohos,
-          architecture: Architecture.arm64,
-          compiler: ohosClang,
+          os: OS.linux,
+          architecture: Architecture.x64,
           userDefines: {'build_assets': false},
         ),
         output: output,
@@ -212,6 +245,95 @@ void main() {
 
       expect(built, isFalse);
       expect(BuildOutput(output.json).dependencies, isEmpty);
+      final log = File(
+        p.join(repository.path, '.dart_tool', 'setup_build_cache', 'hook.log'),
+      ).readAsStringSync();
+      expect(log, contains('skipped: user-define build_assets=false'));
+    });
+
+    test('builds when the user-define holds any other value', () {
+      const builder = CoreBuilder();
+
+      expect(
+        builder.requestFor(
+          buildInput(
+            os: OS.linux,
+            architecture: Architecture.x64,
+            userDefines: {'build_assets': true},
+          ),
+        ),
+        isNotNull,
+      );
+    });
+
+    test('reports a failed compile as a build failure', () {
+      final builder = CoreBuilder(
+        build: (_) async => throw CommandFailedException(
+          executable: 'go',
+          arguments: const ['build'],
+          exitCode: 2,
+          stdout: '',
+          stderr: 'undefined: x',
+        ),
+      );
+
+      expect(
+        builder.run(
+          input: buildInput(os: OS.linux, architecture: Architecture.x64),
+          output: BuildOutputBuilder(),
+        ),
+        throwsA(
+          isA<BuildError>().having(
+            (error) => error.message,
+            'message',
+            contains('undefined: x'),
+          ),
+        ),
+      );
+    });
+
+    test('reports a vanished build input as an infrastructure failure', () {
+      final builder = CoreBuilder(
+        build: (_) async => throw const FileSystemException(
+          'Cannot open file',
+          'concord/Cargo.toml',
+        ),
+      );
+
+      expect(
+        builder.run(
+          input: buildInput(os: OS.linux, architecture: Architecture.x64),
+          output: BuildOutputBuilder(),
+        ),
+        throwsA(
+          isA<InfraError>().having(
+            (error) => error.message,
+            'message',
+            contains('concord/Cargo.toml'),
+          ),
+        ),
+      );
+    });
+
+    test('reports a missing toolchain as an infrastructure failure', () {
+      final builder = CoreBuilder(
+        build: (_) async =>
+            throw const ProcessException('go', ['version'], 'not found'),
+      );
+
+      expect(
+        builder.run(
+          input: buildInput(os: OS.linux, architecture: Architecture.x64),
+          output: BuildOutputBuilder(),
+        ),
+        throwsA(
+          isA<InfraError>().having(
+            (error) => error.message,
+            'message',
+            contains('go'),
+          ),
+        ),
+      );
     });
   });
 }

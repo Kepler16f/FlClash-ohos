@@ -1,15 +1,29 @@
 import { rpc } from '@kit.IPCKit'
 import { util } from '@kit.ArkTS'
 
-const CHUNK_SIZE = 4096
+const CHUNK_SIZE = 16384
 
 export class ChunkedSender {
   private nextSessionId: number = 0
 
-  async send(remote: rpc.RemoteObject, code: number, value: string, writeExtra: ((send: rpc.MessageSequence) => void) | null): Promise<rpc.RequestResult> {
+  async send(
+    remote: rpc.RemoteObject,
+    code: number,
+    value: string,
+    writeExtra: ((send: rpc.MessageSequence) => void) | null,
+  ): Promise<rpc.RequestResult> {
+    const bytes = util.TextEncoder.create().encodeInto(value)
+    return this.sendBytes(remote, code, bytes, writeExtra)
+  }
+
+  async sendBytes(
+    remote: rpc.RemoteObject,
+    code: number,
+    bytes: Uint8Array,
+    writeExtra: ((send: rpc.MessageSequence) => void) | null,
+  ): Promise<rpc.RequestResult> {
     const sessionId = this.nextSessionId
     this.nextSessionId = this.nextSessionId + 1
-    const bytes = util.TextEncoder.create().encodeInto(value)
     const chunkCount = bytes.length === 0 ? 1 : Math.ceil(bytes.length / CHUNK_SIZE)
     let result: rpc.RequestResult | null = null
     for (let i = 0; i < chunkCount; i++) {
@@ -38,7 +52,7 @@ export class ChunkedSender {
 export class ChunkedReader {
   private buffers: Map<number, number[][]> = new Map<number, number[][]>()
 
-  read(sequence: rpc.MessageSequence): string | null {
+  readBytes(sequence: rpc.MessageSequence): Uint8Array | null {
     const sessionId = sequence.readInt()
     const isLast = sequence.readBoolean()
     const length = sequence.readInt()
@@ -60,6 +74,14 @@ export class ChunkedReader {
     for (let i = 0; i < parts.length; i++) {
       allBytes.set(parts[i], offset)
       offset = offset + parts[i].length
+    }
+    return allBytes
+  }
+
+  read(sequence: rpc.MessageSequence): string | null {
+    const allBytes = this.readBytes(sequence)
+    if (allBytes === null) {
+      return null
     }
     return util.TextDecoder.create().decodeToString(allBytes)
   }
