@@ -105,7 +105,6 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
   Widget build(BuildContext context) {
     final state = ref.watch(navigationStateProvider);
     final showBar = _usesRootNavigator(ref, state.pageLabel);
-    final navigationItems = state.navigationItems;
     final floating = ref.watch(
       appSettingProvider.select((state) => state.floatingNavigationBar),
     );
@@ -121,45 +120,75 @@ class _HomeShellState extends ConsumerState<_HomeShell> {
       });
     }
     if (useNativeBar) {
-      final glassMode = ref.watch(
-        themeSettingProvider.select((state) => state.liquidGlass),
+      return _buildNativeBarShell(
+        context,
+        state: state,
+        showBar: showBar,
+        floating: floating,
+        ohosVisual: ohosVisual,
       );
-      final colorScheme = context.colorScheme;
-      final fallbackInset = floating
-          ? NavigationDock.insetOf(context)
-          : _fallbackDockedBarHeight + MediaQuery.paddingOf(context).bottom;
-      final barInset = _nativeBarInset > 0 ? _nativeBarInset : fallbackInset;
-      final dockedOpaque =
-          showBar && !floating && glassMode == LiquidGlassMode.none;
-      return Surface(
-        color: SurfaceLevel.page.colorOf(colorScheme),
-        child: Column(
-          children: [
-            _NativeNavigationSync(
-              isMobile: showBar,
-              floating: floating,
-              glassMode: glassMode,
-              immersiveControls: ohosVisual.immersiveControls,
-              currentIndex: state.currentIndex,
-              navigationItems: navigationItems,
-            ),
-            Expanded(
-              child: FocusTraversalGroup(
-                policy: PageTraversalPolicy(),
-                child: BottomInsetScope(
-                  inset: showBar && !dockedOpaque ? barInset : 0,
-                  child: _BodyPadding(
-                    hasBottomBar: showBar,
-                    child: widget.child,
-                  ),
+    }
+    return _buildFlutterBarShell(
+      context,
+      state: state,
+      showBar: showBar,
+      floating: floating,
+    );
+  }
+
+  Widget _buildNativeBarShell(
+    BuildContext context, {
+    required NavigationState state,
+    required bool showBar,
+    required bool floating,
+    required OhosVisualProps ohosVisual,
+  }) {
+    final glassMode = ref.watch(
+      themeSettingProvider.select((state) => state.liquidGlass),
+    );
+    final fallbackInset = floating
+        ? NavigationDock.insetOf(context)
+        : _fallbackDockedBarHeight + MediaQuery.paddingOf(context).bottom;
+    final barInset = _nativeBarInset > 0 ? _nativeBarInset : fallbackInset;
+    final dockedOpaque =
+        showBar && !floating && glassMode == LiquidGlassMode.none;
+    return Surface(
+      color: SurfaceLevel.page.colorOf(context.colorScheme),
+      child: Column(
+        children: [
+          _NativeNavigationSync(
+            isMobile: showBar,
+            floating: floating,
+            glassMode: glassMode,
+            immersiveControls: ohosVisual.immersiveControls,
+            currentIndex: state.currentIndex,
+            navigationItems: state.navigationItems,
+          ),
+          Expanded(
+            child: FocusTraversalGroup(
+              policy: PageTraversalPolicy(),
+              child: BottomInsetScope(
+                inset: showBar && !dockedOpaque ? barInset : 0,
+                child: _BodyPadding(
+                  hasBottomBar: showBar,
+                  child: widget.child,
                 ),
               ),
             ),
-            if (dockedOpaque) SizedBox(height: barInset),
-          ],
-        ),
-      );
-    }
+          ),
+          if (dockedOpaque) SizedBox(height: barInset),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFlutterBarShell(
+    BuildContext context, {
+    required NavigationState state,
+    required bool showBar,
+    required bool floating,
+  }) {
+    final navigationItems = state.navigationItems;
     return Surface(
       color: SurfaceLevel.page.colorOf(context.colorScheme),
       child: Column(

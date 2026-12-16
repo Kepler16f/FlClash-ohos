@@ -6,7 +6,6 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -65,8 +64,10 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
       return;
     }
     final resources = _readResources();
+    final systemAction = ref.read(systemActionProvider.notifier);
     final fileInfos = await _loadFileInfos(
       resources,
+      readModifiedTimes: systemAction.getFileModifiedTimes,
     ).catchError((Object _) => const <String, FileInfo?>{});
     if (!mounted) {
       return;
@@ -460,8 +461,9 @@ typedef _FileInfoQuery = ({
 /// Rule set file names are md5 hashes, so paths are built off the UI isolate
 /// along with one stat per file.
 Future<Map<String, FileInfo?>> _loadFileInfos(
-  _RemoteResources resources,
-) async {
+  _RemoteResources resources, {
+  Future<Map<String, DateTime>> Function(Iterable<String>)? readModifiedTimes,
+}) async {
   final query = (
     homeDir: await appPath.homeDirPath,
     providersDir: await appPath.ruleProviderCacheDirPath,
@@ -471,13 +473,13 @@ Future<Map<String, FileInfo?>> _loadFileInfos(
   );
   final entries = await _readFileInfosInIsolate(query);
   final fileInfos = [for (final entry in entries) entry.info];
-  if (system.isOhos && app != null) {
+  if (system.isOhos && readModifiedTimes != null) {
     final missingPaths = [
       for (final entry in entries)
         if (entry.info != null && entry.info!.lastModified == null) entry.path,
     ];
     if (missingPaths.isNotEmpty) {
-      final modifiedTimes = await app!.getFileModifiedTimes(missingPaths);
+      final modifiedTimes = await readModifiedTimes(missingPaths);
       for (var i = 0; i < entries.length; i++) {
         final info = fileInfos[i];
         if (info != null && info.lastModified == null) {

@@ -3,11 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/core/api/channels/ffi_channel.dart';
+import 'package:fl_clash/core/api/channels/ohos_channel.dart';
 import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -108,26 +107,36 @@ void main() {
   });
 
   test(
-    'an idle OHOS extension disconnect invalidates the Core session',
+    'OhosRpcFrameChannel emits connect, frames, and disconnect events',
     () async {
-      final previousFactory = Service.framesFactory;
-      final previousPlatform = debugDefaultTargetPlatformOverride;
-      debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
-      Service.framesFactory = FfiFrameChannel.new;
-      Service.resetInstance();
-      addTearDown(() {
-        Service.resetInstance();
-        Service.framesFactory = previousFactory;
-        debugDefaultTargetPlatformOverride = previousPlatform;
-      });
-      final futureEvent = Service().frames.events.first;
-      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .handlePlatformMessage(
-            channelName,
-            codec.encodeMethodCall(const MethodCall('disconnected', 'lost')),
-            null,
-          );
-      expect(await futureEvent, isA<ChannelDisconnected>());
+      final closed = <int>[];
+      final sent = <(int, Uint8List)>[];
+      final channel = OhosRpcFrameChannel(
+        openSession: () async => 7,
+        sendFrame: (session, frame) async {
+          sent.add((session, frame));
+          return true;
+        },
+        closeSession: (session) async => closed.add(session),
+      );
+      addTearDown(channel.dispose);
+
+      final events = <ChannelEvent>[];
+      final sub = channel.events.listen(events.add);
+      addTearDown(sub.cancel);
+
+      channel.connect();
+      await pumpEventQueue();
+      expect(events.single, isA<ChannelConnected>());
+      expect(channel.generation, 1);
+
+      expect(await channel.send(Uint8List.fromList([1, 2, 3])), isTrue);
+      expect(sent.single.$1, 7);
+
+      channel.disconnect(StateError('lost'));
+      await pumpEventQueue();
+      expect(events.last, isA<ChannelDisconnected>());
+      expect(closed, [7]);
     },
   );
 

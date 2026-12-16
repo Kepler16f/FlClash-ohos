@@ -296,4 +296,8 @@ class SystemAction extends _$SystemAction {
     await Future.delayed(commonDuration);
     ref.read(localIpProvider.notifier).value = await getLocalIpAddress();
   }
+
+  Future<Map<String, DateTime>> getFileModifiedTimes(Iterable<String> paths) {
+    return app?.getFileModifiedTimes(paths) ?? Future.value(const {});
+  }
 }

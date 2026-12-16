@@ -177,7 +177,7 @@ jobs:
           flutter analyze --no-fatal-infos
           cp pubspec.yaml pubspec.yaml.bak
           trap 'mv pubspec.yaml.bak pubspec.yaml' EXIT
-          yq -i '.hooks.user_defines.setup.build_assets = false | .hooks.user_defines.rust_api.build_assets = false' pubspec.yaml
+          yq -i '.hooks.user_defines.setup.build_assets = false' pubspec.yaml
           flutter test --reporter expanded
 
       - name: Compress bundled geo assets for HAP size reduction

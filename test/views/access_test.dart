@@ -1069,7 +1069,7 @@ void main() {
         final fields = find.byType(TextFormField);
         await tester.enterText(fields.first, 'com.example.manual');
         await tester.enterText(fields.last, 'Manual');
-        await tester.tap(find.byTooltip(l10n.confirm));
+        await tester.tap(find.widgetWithText(TextButton, l10n.confirm));
         await tester.pumpAndSettle();
 
         await tester.tap(find.byType(Checkbox).first);

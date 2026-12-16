@@ -368,7 +368,7 @@ void main() {
 
         await pumpThemeView(tester);
 
-        expect(find.text('Glass style'), findsOneWidget);
+        expect(find.text('Material style'), findsOneWidget);
         expect(find.text('Immersive buttons & overlays'), findsOneWidget);
 
         await tester.tap(find.text('Immersive buttons & overlays'));
@@ -379,7 +379,7 @@ void main() {
         );
         expect(readTheme().liquidGlass, LiquidGlassMode.standard);
 
-        await tester.tap(find.text('Glass style'));
+        await tester.tap(find.text('Material style'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Liquid Glass').last);
         await tester.pumpAndSettle();
