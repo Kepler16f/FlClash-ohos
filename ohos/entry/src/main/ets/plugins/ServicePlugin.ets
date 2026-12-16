@@ -124,19 +124,32 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
     })
   }
 
+  private toUint8Array(raw: Object | undefined): Uint8Array | undefined {
+    if (raw instanceof Uint8Array) {
+      return raw
+    }
+    if (raw instanceof ArrayBuffer) {
+      return new Uint8Array(raw)
+    }
+    if (raw instanceof Int8Array) {
+      return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+    }
+    return undefined
+  }
+
   private sendFrame(call: MethodCall, result: MethodResult): void {
     const args = call.args as Map<string, Object> | undefined
     const session = (args?.get('session') as number | undefined) ?? 0
-    const frame = args?.get('frame') as Uint8Array | undefined
+    const frame = this.toUint8Array(args?.get('frame'))
     if (session <= 0 || !frame) {
-      result.success(false)
+      result.error('INVALID_FRAME', `Invalid Concord frame args: session=${session}`, '')
       return
     }
     this.parent.handleSendFrame(session, frame).then((ok: boolean) => {
       result.success(ok)
     }).catch((err: Error) => {
-      console.log(`Send Concord frame failed: ${err.message ?? err}`)
-      result.success(false)
+      console.error(`Send Concord frame failed: ${err.message ?? err}`)
+      result.error('SEND_FRAME_FAILED', err.message ?? `${err}`, '')
     })
   }
 

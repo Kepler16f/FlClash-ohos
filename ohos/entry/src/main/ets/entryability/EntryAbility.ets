@@ -105,7 +105,8 @@ export default class EntryAbility extends FlutterAbility {
   }
   private crashed: boolean = false
   private linkPlugin: LinkPlugin = new LinkPlugin()
-  private activeSessions: Set<number> = new Set<number>()
+  private activeSessions: Map<number, FrameStub> = new Map<number, FrameStub>()
+  private frameSendQueue: Promise<void> = Promise.resolve()
 
   configureFlutterEngine(flutterEngine: FlutterEngine): void {
     super.configureFlutterEngine(flutterEngine)
@@ -278,6 +279,9 @@ export default class EntryAbility extends FlutterAbility {
       const reply = rpc.MessageSequence.create()
       options.setAsync(false)
       return remote.sendMessageRequest(RPCType.initCore, send, reply, options).then((requestResult: rpc.RequestResult) => {
+        if (requestResult.errCode !== 0) {
+          return `initCore IPC failed: ${requestResult.errCode}`
+        }
         return requestResult.reply.readString()
       }).finally(() => {
         send.reclaim()
@@ -287,7 +291,7 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleShutdown(): Promise<void> {
-    const sessions = Array.from(this.activeSessions.values())
+    const sessions = Array.from(this.activeSessions.keys())
     this.activeSessions.clear()
     const closes = sessions.map((session: number) => this.handleCloseFrameSession(session).catch(() => {
     }))
@@ -303,10 +307,13 @@ export default class EntryAbility extends FlutterAbility {
       options.setAsync(false)
       send.writeRemoteObject(stub)
       return remote.sendMessageRequest(RPCType.openFrameSession, send, reply, options).then((requestResult: rpc.RequestResult) => {
+        if (requestResult.errCode !== 0) {
+          throw new Error(`openFrameSession IPC failed: ${requestResult.errCode}`)
+        }
         const session = requestResult.reply.readLong()
         if (session > 0) {
+          this.activeSessions.set(session, stub)
           stub.bindSession(session)
-          this.activeSessions.add(session)
         }
         return session
       }).finally(() => {
@@ -317,13 +324,24 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleSendFrame(session: number, frame: Uint8Array): Promise<boolean> {
-    return this.connectedRemote().then((remote: rpc.RemoteObject) => {
-      return this.sender.sendBytes(remote, RPCType.sendFrame, frame, (send: rpc.MessageSequence) => {
-        send.writeLong(session)
-      }).then((requestResult: rpc.RequestResult) => {
-        return requestResult.reply.readBoolean()
+    const run = (): Promise<boolean> => {
+      return this.connectedRemote().then((remote: rpc.RemoteObject) => {
+        return this.sender.sendBytesWithReply<boolean>(
+          remote,
+          RPCType.sendFrame,
+          frame,
+          (send: rpc.MessageSequence) => {
+            send.writeLong(session)
+          },
+          (reply: rpc.MessageSequence) => reply.readBoolean(),
+        )
       })
+    }
+    const next = this.frameSendQueue.then(run, run)
+    this.frameSendQueue = next.then(() => {
+    }, () => {
     })
+    return next
   }
 
   handleCloseFrameSession(session: number): Promise<void> {
