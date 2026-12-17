@@ -1,7 +1,7 @@
 import { vpnExtension, VpnExtensionAbility, connection } from '@kit.NetworkKit'
 import { Want } from '@kit.AbilityKit'
 import { rpc } from '@kit.IPCKit'
-import { openSession, sendFrameDiag, closeSession } from 'core'
+import { initDiagnostics, openSession, sendFrameDiag, closeSession } from 'core'
 import { AccessControlMode, VpnOptions } from '../models/State'
 import { ChunkedSender, ChunkedReader } from '../utils/Rpc'
 import { ConcordClient } from '../utils/ConcordClient'
@@ -115,6 +115,11 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   private frameSessions: Map<number, BridgedSession> = new Map<number, BridgedSession>()
 
   onCreate(want: Want): void {
+    try {
+      const diagPath = `${this.context.getApplicationContext().cacheDir}/vpn_diag.log`
+      initDiagnostics(diagPath)
+    } catch (_err) {
+    }
     this.concord.ensureStarted()
     this.vpnConnection = vpnExtension.createVpnConnection(this.context)
     this.networkManager = new NetworkManager()

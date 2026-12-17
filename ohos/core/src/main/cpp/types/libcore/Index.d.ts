@@ -1,3 +1,4 @@
+export const initDiagnostics: (logPath: string) => boolean;
 export const startCore: () => number;
 export const openSession: (onFrame: (frame: Uint8Array) => void) => number;
 export const sendFrame: (session: number, frame: Uint8Array) => boolean;

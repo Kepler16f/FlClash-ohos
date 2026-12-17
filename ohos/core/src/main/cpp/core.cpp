@@ -5,8 +5,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <fcntl.h>
 #include <memory>
 #include <mutex>
+#include <signal.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -18,6 +20,96 @@ std::atomic<int32_t> g_start_result{-1};
 std::atomic<int64_t> g_deliver_ok{0};
 std::atomic<int64_t> g_deliver_fail{0};
 std::atomic<int32_t> g_last_tsfn_status{0};
+std::atomic<int> g_diag_fd{-1};
+std::atomic<int> g_trace_count{0};
+
+void DiagWriteRaw(const char* buf, size_t len) {
+    int fd = g_diag_fd.load(std::memory_order_relaxed);
+    if (fd >= 0 && buf != nullptr && len > 0) {
+        ssize_t ignored = write(fd, buf, len);
+        (void)ignored;
+    }
+}
+
+void DiagTrace(const std::string& line) {
+    if (g_trace_count.fetch_add(1, std::memory_order_relaxed) < 120) {
+        std::string msg = line + "\n";
+        DiagWriteRaw(msg.c_str(), msg.size());
+    }
+}
+
+size_t AppendStr(char* dst, size_t pos, size_t cap, const char* s) {
+    while (*s != '\0' && pos < cap) {
+        dst[pos++] = *s++;
+    }
+    return pos;
+}
+
+size_t AppendInt(char* dst, size_t pos, size_t cap, int64_t v) {
+    char tmp[32];
+    size_t n = 0;
+    uint64_t u = 0;
+    if (v < 0) {
+        if (pos < cap) dst[pos++] = '-';
+        u = static_cast<uint64_t>(-(v + 1)) + 1;
+    } else {
+        u = static_cast<uint64_t>(v);
+    }
+    do {
+        tmp[n++] = static_cast<char>('0' + (u % 10));
+        u /= 10;
+    } while (u > 0 && n < sizeof(tmp));
+    while (n > 0 && pos < cap) {
+        dst[pos++] = tmp[--n];
+    }
+    return pos;
+}
+
+size_t AppendHex(char* dst, size_t pos, size_t cap, uintptr_t v) {
+    static const char kHex[] = "0123456789abcdef";
+    pos = AppendStr(dst, pos, cap, "0x");
+    char tmp[20];
+    size_t n = 0;
+    do {
+        tmp[n++] = kHex[v & 0xf];
+        v >>= 4;
+    } while (v > 0 && n < sizeof(tmp));
+    while (n > 0 && pos < cap) {
+        dst[pos++] = tmp[--n];
+    }
+    return pos;
+}
+
+void CrashSignalHandler(int sig, siginfo_t* info, void* ucontext) {
+    (void)ucontext;
+    char buf[160];
+    size_t pos = 0;
+    pos = AppendStr(buf, pos, sizeof(buf), "[CRASH sig=");
+    pos = AppendInt(buf, pos, sizeof(buf), sig);
+    if (info != nullptr) {
+        pos = AppendStr(buf, pos, sizeof(buf), " code=");
+        pos = AppendInt(buf, pos, sizeof(buf), info->si_code);
+        pos = AppendStr(buf, pos, sizeof(buf), " addr=");
+        pos = AppendHex(buf, pos, sizeof(buf), reinterpret_cast<uintptr_t>(info->si_addr));
+    }
+    pos = AppendStr(buf, pos, sizeof(buf), "]\n");
+    DiagWriteRaw(buf, pos);
+    raise(sig);
+}
+
+void InstallCrashHandlers() {
+    static std::once_flag once;
+    std::call_once(once, []() {
+        const int sigs[] = {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGSYS, SIGFPE};
+        for (int sig : sigs) {
+            struct sigaction sa {};
+            sa.sa_sigaction = CrashSignalHandler;
+            sigemptyset(&sa.sa_mask);
+            sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+            sigaction(sig, &sa, nullptr);
+        }
+    });
+}
 
 void ClearPendingException(napi_env env) {
     bool pending = false;
@@ -35,7 +127,10 @@ napi_value CreateStringUtf8(napi_env env, const std::string& value) {
 
 int32_t EnsureCoreStarted() {
     std::call_once(g_start_once, []() {
-        g_start_result.store(concord_start(nullptr, nullptr));
+        DiagTrace("[startCore:enter]");
+        int32_t rc = concord_start(nullptr, nullptr);
+        g_start_result.store(rc);
+        DiagTrace("[startCore:exit=" + std::to_string(rc) + "]");
     });
     return g_start_result.load();
 }
@@ -84,9 +179,17 @@ void FrameJsCallback(napi_env env, napi_value js_cb, void* context, void* data) 
         return;
     }
 
+    napi_handle_scope scope = nullptr;
+    if (napi_open_handle_scope(env, &scope) != napi_ok) {
+        scope = nullptr;
+    }
+
+    DiagTrace("[js_cb:in len=" + std::to_string(payload->bytes.size()) + "]");
+
     napi_value array_buffer = nullptr;
     void* raw_data = nullptr;
     if (napi_create_arraybuffer(env, payload->bytes.size(), &raw_data, &array_buffer) != napi_ok) {
+        if (scope != nullptr) napi_close_handle_scope(env, scope);
         return;
     }
     if (!payload->bytes.empty() && raw_data != nullptr) {
@@ -96,17 +199,23 @@ void FrameJsCallback(napi_env env, napi_value js_cb, void* context, void* data) 
     napi_value uint8_array = nullptr;
     if (napi_create_typedarray(
             env, napi_uint8_array, payload->bytes.size(), array_buffer, 0, &uint8_array) != napi_ok) {
+        if (scope != nullptr) napi_close_handle_scope(env, scope);
         return;
     }
 
     napi_value global = nullptr;
     if (napi_get_global(env, &global) != napi_ok || global == nullptr) {
         ClearPendingException(env);
+        if (scope != nullptr) napi_close_handle_scope(env, scope);
         return;
     }
     napi_value call_result = nullptr;
     napi_call_function(env, global, js_cb, 1, &uint8_array, &call_result);
     ClearPendingException(env);
+    DiagTrace("[js_cb:out]");
+    if (scope != nullptr) {
+        napi_close_handle_scope(env, scope);
+    }
 }
 
 bool DeliverFrame(void* context, const uint8_t* data, size_t len) {
@@ -128,9 +237,11 @@ bool DeliverFrame(void* context, const uint8_t* data, size_t len) {
         delete payload;
         g_deliver_fail.fetch_add(1);
         g_last_tsfn_status.store(static_cast<int32_t>(status));
+        DiagTrace("[deliver:fail st=" + std::to_string(status) + "]");
         return false;
     }
     g_deliver_ok.fetch_add(1);
+    DiagTrace("[deliver:ok len=" + std::to_string(len) + "]");
     return true;
 }
 
@@ -328,6 +439,35 @@ void ReleaseHost(void* context) {
     delete holder;
 }
 
+napi_value InitDiagnostics(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (argc < 1) {
+        return CreateBool(env, false);
+    }
+    size_t len = 0;
+    if (napi_get_value_string_utf8(env, argv[0], nullptr, 0, &len) != napi_ok || len == 0) {
+        ClearPendingException(env);
+        return CreateBool(env, false);
+    }
+    std::string path(len, '\0');
+    napi_get_value_string_utf8(env, argv[0], &path[0], len + 1, &len);
+    int fd = open(path.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_APPEND, 0644);
+    if (fd < 0) {
+        return CreateBool(env, false);
+    }
+    int prev = g_diag_fd.exchange(fd);
+    if (prev >= 0 && prev != fd) {
+        close(prev);
+    }
+    dup2(fd, STDERR_FILENO);
+    g_trace_count.store(0);
+    InstallCrashHandlers();
+    DiagTrace("[diag:ready]");
+    return CreateBool(env, true);
+}
+
 napi_value StartCore(napi_env env, napi_callback_info info) {
     return CreateInt32(env, EnsureCoreStarted());
 }
@@ -367,6 +507,7 @@ napi_value OpenSession(napi_env env, napi_callback_info info) {
 
     auto* callback_holder = new std::shared_ptr<FrameSessionContext>(ctx);
     uint64_t session = concord_open_callback(DeliverFrame, callback_holder, ReleaseSession);
+    DiagTrace("[openSession=" + std::to_string(session) + "]");
     return CreateInt64(env, static_cast<int64_t>(session));
 }
 
@@ -396,7 +537,14 @@ std::string SendFrameImpl(napi_env env, napi_callback_info info) {
     }
 
     auto dispatch = [session](const uint8_t* ptr, size_t len) -> std::string {
+        std::string preview;
+        if (ptr != nullptr && len > 0) {
+            size_t take = len < 80 ? len : 80;
+            preview.assign(reinterpret_cast<const char*>(ptr), take);
+        }
+        DiagTrace("[send:in s=" + std::to_string(session) + " len=" + std::to_string(len) + " " + preview + "]");
         int32_t sent = concord_send(static_cast<uint64_t>(session), ptr, len);
+        DiagTrace("[send:out rc=" + std::to_string(sent) + "]");
         if (sent != 0) {
             return "";
         }
@@ -563,6 +711,7 @@ napi_value AdoptFd(napi_env env, napi_callback_info info) {
 EXTERN_C_START
 static napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
+        { "initDiagnostics", nullptr, InitDiagnostics, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "startCore", nullptr, StartCore, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "openSession", nullptr, OpenSession, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "sendFrame", nullptr, SendFrame, nullptr, nullptr, nullptr, napi_default, nullptr },

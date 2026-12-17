@@ -12,6 +12,7 @@ import { Lock } from '../utils/Lock'
 import { publishEvent } from '../utils/Event'
 import { ChunkedSender, ChunkedReader } from '../utils/Rpc'
 import { hiAppEvent } from '@kit.PerformanceAnalysisKit'
+import { fileIo as fs } from '@kit.CoreFileKit'
 import ServicePlugin from '../plugins/ServicePlugin'
 import AbilityConstant from '@ohos.app.ability.AbilityConstant'
 import AppPlugin from '../plugins/AppPlugin'
@@ -197,15 +198,17 @@ export default class EntryAbility extends FlutterAbility {
           if (generation !== this.connectionGeneration) return
           clearTimeout(timer)
           this.connectionGeneration++
+          const diag = this.readVpnDiagTail()
+          const suffix = diag.length > 0 ? ` | ${diag}` : ''
           if (!connected) {
-            reject(new Error('VpnExtAbility disconnected during connection'))
+            reject(new Error(`VpnExtAbility disconnected during connection${suffix}`))
             return
           }
           this.connecting = undefined
           this.activeSessions.clear()
           this.unlock?.()
           this.unlock = undefined
-          this.onDisconnected?.(`${elementName.abilityName} disconnected unexpectedly`)
+          this.onDisconnected?.(`${elementName.abilityName} disconnected unexpectedly${suffix}`)
         },
         onFailed: (code: number) => {
           clearTimeout(timer)
@@ -404,6 +407,23 @@ export default class EntryAbility extends FlutterAbility {
         reply.reclaim()
       })
     })
+  }
+
+  private readVpnDiagTail(): string {
+    try {
+      const diagPath = `${this.context.getApplicationContext().cacheDir}/vpn_diag.log`
+      if (!fs.accessSync(diagPath)) {
+        return ''
+      }
+      const raw = fs.readTextSync(diagPath).trim()
+      if (raw.length === 0) {
+        return ''
+      }
+      const tail = raw.length > 420 ? raw.slice(raw.length - 420) : raw
+      return tail.replace(/\s+/g, ' ')
+    } catch (_err) {
+      return ''
+    }
   }
 
   setOnDisconnected(callback: (message: string) => void): void {
