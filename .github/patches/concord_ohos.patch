@@ -33,6 +33,32 @@ index aeb1531..73207c6 100644
  pub fn set_system_time(_time: std::time::SystemTime) -> std::io::Result<()> {
      Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
  }
+diff --git a/crates/platform/src/owner/mod.rs b/crates/platform/src/owner/mod.rs
+index 21e7182..d509ce4 100644
+--- a/crates/platform/src/owner/mod.rs
++++ b/crates/platform/src/owner/mod.rs
+@@ -1,6 +1,6 @@
+ #[cfg(target_os = "macos")]
+ mod darwin;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux;
+ #[cfg(any(windows, test))]
+ #[cfg_attr(
+@@ -58,11 +58,11 @@ pub(super) fn next_table_size(prev: u32, needed: u32) -> Option<u32> {
+ pub fn find_owner_blocking(network: Network, src: SocketAddr) -> Option<ProcessInfo> {
+     #[cfg(target_os = "macos")]
+     return darwin::find(network, src);
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     return linux::find(network, src);
+     #[cfg(windows)]
+     return windows::find(network, src);
+-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
++    #[cfg(not(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), windows)))]
+     {
+         let _ = (network, src);
+         None
 diff --git a/crates/platform/src/sockopt.rs b/crates/platform/src/sockopt.rs
 index 5ec4d35..d8d6232 100644
 --- a/crates/platform/src/sockopt.rs
@@ -371,6 +397,28 @@ index dc2f3c6..84bb712 100644
      {
          let index = device
              .index()
+diff --git a/vendor/mio/src/sys/unix/selector/epoll.rs b/vendor/mio/src/sys/unix/selector/epoll.rs
+index 8475c6b..35f8d51 100644
+--- a/vendor/mio/src/sys/unix/selector/epoll.rs
++++ b/vendor/mio/src/sys/unix/selector/epoll.rs
+@@ -16,7 +16,7 @@ cfg_io_source! {
+ // waited for the 30 ms that `epoll_wait`'s rounded-up milliseconds give. After ENOSYS (older kernel) or EPERM (a
+ // seccomp filter) every wait falls back to `epoll_wait`. Android keeps `epoll_wait`: its app seccomp policy can
+ // kill a process for a syscall bionic does not expose.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod pwait2 {
+     use std::io;
+     use std::os::fd::{AsRawFd, OwnedFd};
+@@ -106,7 +106,7 @@ impl Selector {
+     }
+ 
+     pub fn select(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         if let Some(result) = timeout.and_then(|timeout| pwait2::select(&self.ep, events, timeout)) {
+             return result;
+         }
 diff --git a/xtask/src/dist.rs b/xtask/src/dist.rs
 index 066e22d..f36c164 100644
 --- a/xtask/src/dist.rs

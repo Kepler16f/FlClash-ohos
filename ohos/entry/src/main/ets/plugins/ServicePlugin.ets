@@ -66,6 +66,18 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
       case 'stop':
         this.transition(false, result)
         break
+      case 'listUsage':
+        result.success([])
+        break
+      case 'readUsage':
+        result.success('')
+        break
+      case 'setUsageRecording':
+      case 'collectUsage':
+      case 'dropUsage':
+      case 'clearUsage':
+        result.success(null)
+        break
       default:
         result.notImplemented()
     }

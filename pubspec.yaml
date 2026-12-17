@@ -1,7 +1,7 @@
 name: fl_clash
 description: A HarmonyOS NEXT proxy client based on the Concord core, simple and easy to use, open-source and ad-free.
 publish_to: 'none'
-version: 0.9.6-ohos-1+2026121701
+version: 0.9.6-ohos-1+2026121702
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'

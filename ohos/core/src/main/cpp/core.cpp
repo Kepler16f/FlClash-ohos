@@ -10,6 +10,7 @@
 #include <mutex>
 #include <signal.h>
 #include <string>
+#include <ucontext.h>
 #include <unistd.h>
 #include <vector>
 
@@ -81,8 +82,7 @@ size_t AppendHex(char* dst, size_t pos, size_t cap, uintptr_t v) {
 }
 
 void CrashSignalHandler(int sig, siginfo_t* info, void* ucontext) {
-    (void)ucontext;
-    char buf[160];
+    char buf[256];
     size_t pos = 0;
     pos = AppendStr(buf, pos, sizeof(buf), "[CRASH sig=");
     pos = AppendInt(buf, pos, sizeof(buf), sig);
@@ -91,6 +91,33 @@ void CrashSignalHandler(int sig, siginfo_t* info, void* ucontext) {
         pos = AppendInt(buf, pos, sizeof(buf), info->si_code);
         pos = AppendStr(buf, pos, sizeof(buf), " addr=");
         pos = AppendHex(buf, pos, sizeof(buf), reinterpret_cast<uintptr_t>(info->si_addr));
+    }
+#if defined(__aarch64__)
+    if (ucontext != nullptr) {
+        auto* uc = reinterpret_cast<const ucontext_t*>(ucontext);
+        pos = AppendStr(buf, pos, sizeof(buf), " x8=");
+        pos = AppendInt(buf, pos, sizeof(buf), static_cast<int64_t>(uc->uc_mcontext.regs[8]));
+        pos = AppendStr(buf, pos, sizeof(buf), " pc=");
+        pos = AppendHex(buf, pos, sizeof(buf), static_cast<uintptr_t>(uc->uc_mcontext.pc));
+        pos = AppendStr(buf, pos, sizeof(buf), " lr=");
+        pos = AppendHex(buf, pos, sizeof(buf), static_cast<uintptr_t>(uc->uc_mcontext.regs[30]));
+    }
+#else
+    (void)ucontext;
+#endif
+    int comm_fd = open("/proc/thread-self/comm", O_RDONLY);
+    if (comm_fd >= 0) {
+        char comm[32];
+        ssize_t n = read(comm_fd, comm, sizeof(comm) - 1);
+        close(comm_fd);
+        if (n > 0) {
+            while (n > 0 && (comm[n - 1] == '\n' || comm[n - 1] == '\r')) {
+                --n;
+            }
+            comm[n] = '\0';
+            pos = AppendStr(buf, pos, sizeof(buf), " thr=");
+            pos = AppendStr(buf, pos, sizeof(buf), comm);
+        }
     }
     pos = AppendStr(buf, pos, sizeof(buf), "]\n");
     DiagWriteRaw(buf, pos);

@@ -419,8 +419,20 @@ export default class EntryAbility extends FlutterAbility {
       if (raw.length === 0) {
         return ''
       }
-      const tail = raw.length > 420 ? raw.slice(raw.length - 420) : raw
-      return tail.replace(/\s+/g, ' ')
+      const lines = raw.split(/\r?\n/)
+      let crashLine = ''
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i].includes('[CRASH')) {
+          crashLine = lines[i].trim()
+          break
+        }
+      }
+      const tail = raw.length > 360 ? raw.slice(raw.length - 360) : raw
+      const normalizedTail = tail.replace(/\s+/g, ' ')
+      if (crashLine.length > 0) {
+        return `${crashLine} | ${normalizedTail}`
+      }
+      return normalizedTail
     } catch (_err) {
       return ''
     }
