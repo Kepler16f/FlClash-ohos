@@ -298,6 +298,9 @@ struct ProtectCall {
     void Complete(bool result) {
         {
             std::lock_guard<std::mutex> lock(mutex);
+            if (done) {
+                return;
+            }
             ok = result;
             done = true;
         }
@@ -315,27 +318,24 @@ void HostTsfnFinalize(napi_env env, void* finalize_data, void* finalize_hint) {
     delete holder;
 }
 
-void FinalizeProtectHolder(napi_env env, void* finalize_data, void* finalize_hint) {
-    auto* holder = reinterpret_cast<std::shared_ptr<ProtectCall>*>(finalize_data);
-    delete holder;
-}
-
 napi_value OnProtectResolve(napi_env env, napi_callback_info info) {
     void* data = nullptr;
     size_t argc = 1;
     napi_value argv[1] = {nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, &data);
     auto* holder = reinterpret_cast<std::shared_ptr<ProtectCall>*>(data);
-    if (holder != nullptr && *holder) {
-        bool ok = true;
-        if (argc >= 1 && argv[0] != nullptr) {
-            napi_valuetype type = napi_undefined;
-            napi_typeof(env, argv[0], &type);
-            if (type == napi_boolean) {
-                napi_get_value_bool(env, argv[0], &ok);
+    if (holder != nullptr) {
+        if (*holder) {
+            bool ok = true;
+            if (argc >= 1 && argv[0] != nullptr) {
+                napi_valuetype type = napi_undefined;
+                if (napi_typeof(env, argv[0], &type) == napi_ok && type == napi_boolean) {
+                    napi_get_value_bool(env, argv[0], &ok);
+                }
             }
+            (*holder)->Complete(ok);
         }
-        (*holder)->Complete(ok);
+        delete holder;
     }
     return nullptr;
 }
@@ -344,8 +344,11 @@ napi_value OnProtectReject(napi_env env, napi_callback_info info) {
     void* data = nullptr;
     napi_get_cb_info(env, info, nullptr, nullptr, nullptr, &data);
     auto* holder = reinterpret_cast<std::shared_ptr<ProtectCall>*>(data);
-    if (holder != nullptr && *holder) {
-        (*holder)->Complete(false);
+    if (holder != nullptr) {
+        if (*holder) {
+            (*holder)->Complete(false);
+        }
+        delete holder;
     }
     return nullptr;
 }
@@ -362,6 +365,17 @@ void ProtectJsCallback(napi_env env, napi_value js_cb, void* context, void* data
         return;
     }
 
+    napi_handle_scope scope = nullptr;
+    if (napi_open_handle_scope(env, &scope) != napi_ok) {
+        scope = nullptr;
+    }
+    auto close_scope = [&]() {
+        if (scope != nullptr) {
+            napi_close_handle_scope(env, scope);
+            scope = nullptr;
+        }
+    };
+
     napi_value fd_val = CreateInt32(env, call->fd);
     napi_value result = nullptr;
     napi_value global = nullptr;
@@ -370,48 +384,43 @@ void ProtectJsCallback(napi_env env, napi_value js_cb, void* context, void* data
         result == nullptr) {
         ClearPendingException(env);
         call->Complete(false);
+        close_scope();
         return;
     }
 
-    bool is_promise = false;
-    napi_is_promise(env, result, &is_promise);
-    if (!is_promise) {
-        bool ok = true;
-        napi_valuetype type = napi_undefined;
-        napi_typeof(env, result, &type);
-        if (type == napi_boolean) {
-            napi_get_value_bool(env, result, &ok);
-        }
+    napi_valuetype result_type = napi_undefined;
+    napi_typeof(env, result, &result_type);
+    if (result_type == napi_boolean) {
+        bool ok = false;
+        napi_get_value_bool(env, result, &ok);
         call->Complete(ok);
+        close_scope();
         return;
     }
 
     napi_value then_fn = nullptr;
+    napi_valuetype then_type = napi_undefined;
     if (napi_get_named_property(env, result, "then", &then_fn) != napi_ok ||
-        then_fn == nullptr) {
+        then_fn == nullptr ||
+        napi_typeof(env, then_fn, &then_type) != napi_ok ||
+        then_type != napi_function) {
+        ClearPendingException(env);
         call->Complete(false);
+        close_scope();
         return;
     }
 
-    auto* resolve_holder = new std::shared_ptr<ProtectCall>(call);
-    auto* reject_holder = new std::shared_ptr<ProtectCall>(call);
+    auto* then_holder = new std::shared_ptr<ProtectCall>(call);
     napi_value resolve_cb = nullptr;
     napi_value reject_cb = nullptr;
     if (napi_create_function(
-            env, "onProtectResolve", NAPI_AUTO_LENGTH, OnProtectResolve, resolve_holder, &resolve_cb) != napi_ok ||
-        napi_add_finalizer(
-            env, resolve_cb, resolve_holder, FinalizeProtectHolder, nullptr, nullptr) != napi_ok) {
-        delete resolve_holder;
-        delete reject_holder;
+            env, "onProtectResolve", NAPI_AUTO_LENGTH, OnProtectResolve, then_holder, &resolve_cb) != napi_ok ||
+        napi_create_function(
+            env, "onProtectReject", NAPI_AUTO_LENGTH, OnProtectReject, then_holder, &reject_cb) != napi_ok) {
+        ClearPendingException(env);
+        delete then_holder;
         call->Complete(false);
-        return;
-    }
-    if (napi_create_function(
-            env, "onProtectReject", NAPI_AUTO_LENGTH, OnProtectReject, reject_holder, &reject_cb) != napi_ok ||
-        napi_add_finalizer(
-            env, reject_cb, reject_holder, FinalizeProtectHolder, nullptr, nullptr) != napi_ok) {
-        delete reject_holder;
-        call->Complete(false);
+        close_scope();
         return;
     }
 
@@ -419,8 +428,10 @@ void ProtectJsCallback(napi_env env, napi_value js_cb, void* context, void* data
     napi_value then_result = nullptr;
     if (napi_call_function(env, result, then_fn, 2, then_args, &then_result) != napi_ok) {
         ClearPendingException(env);
+        delete then_holder;
         call->Complete(false);
     }
+    close_scope();
 }
 
 bool HostProtect(void* context, int32_t fd) {

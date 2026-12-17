@@ -254,11 +254,11 @@ export class ConcordClient {
     protect: (socketFd: number) => Promise<boolean>,
     options: TunStartConfig,
   ): Promise<void> {
+    if (!this.ensureStarted()) {
+      throw new Error('Concord core is not running')
+    }
     setPlatformHost(protect)
     try {
-      if (!this.ensureStarted()) {
-        throw new Error('Concord core is not running')
-      }
       const handle = adoptFd(fd)
       if (handle <= 0) {
         throw new Error('Concord core failed to adopt TUN descriptor')
