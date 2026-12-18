@@ -124,18 +124,7 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     this.vpnConnection = vpnExtension.createVpnConnection(this.context)
     this.networkManager = new NetworkManager()
     this.networkManager.subscribe(
-      (rawDns: string) => {
-        const servers = rawDns
-          .split(',')
-          .map((item: string) => item.trim())
-          .filter((item: string) => item.length > 0)
-        if (servers.length > 0) {
-          this.concord.updateDns(servers)
-        }
-      },
-      () => {
-        this.concord.resetNetwork()
-      },
+      (servers: string[], changed: boolean): Promise<void> => this.concord.updateNetwork(servers, changed),
     ).catch((err: Error) => {
       console.log(`NetworkManager subscribe failed <= ${err.message ?? err}`)
     })
@@ -209,6 +198,16 @@ export default class VpnExtAbility extends VpnExtensionAbility {
         ? [this.toRouteInfo(`${NET_ANY6}/0`, 2)]
         : ipv6RouteAddress.map((it: string) => this.toRouteInfo(it, 2))))
       dnsAddresses.push(DNS6)
+    }
+
+    // Split routes can exclude the VPN's own resolver, notably fdfe::/16 under fc00::/7.
+    if (!routeAll) {
+      if (!ipv4RouteAddress.includes(`${DNS}/32`)) {
+        routes.push(this.toRouteInfo(`${DNS}/32`, 1))
+      }
+      if (options.ipv6 && !ipv6RouteAddress.includes(`${DNS6}/128`)) {
+        routes.push(this.toRouteInfo(`${DNS6}/128`, 2))
+      }
     }
 
     const config: vpnExtension.VpnConfig = {
@@ -358,12 +357,12 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   }
 
   handleStartService(vpnOptions: VpnOptions, runTime: number, remote: rpc.RemoteObject): void {
-    this.networkManager?.refresh()
     if (vpnOptions.enable) {
       const mtu = this.resolveMtu(vpnOptions.mtu)
       const vpnConfig = this.toVpnConfig(vpnOptions)
 
-      this.teardownTun().then((): Promise<number> => {
+      this.teardownTun().then(async (): Promise<number> => {
+        await this.networkManager?.refresh()
         const conn = this.vpnConnection
         if (!conn) {
           return Promise.reject(new Error('VpnConnection is unavailable'))

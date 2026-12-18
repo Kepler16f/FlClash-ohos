@@ -9,6 +9,7 @@ import {
 } from 'core'
 
 const RPC_TIMEOUT_MS = 30000
+const STARTUP_RPC_TIMEOUT_MS = 3000
 const PROTOCOL_VERSION = 1
 
 interface RpcIssue {
@@ -93,27 +94,29 @@ export class ConcordClient {
     return startCore() === 0
   }
 
-  private ensureReady(): Promise<number> {
-    if (this.session !== 0) {
-      return Promise.resolve(this.session)
-    }
+  private async ensureReady(): Promise<number> {
     if (this.ready) {
       return this.ready
     }
+    if (this.session !== 0) {
+      return this.session
+    }
     this.ready = this.connect()
-    return this.ready
+    try {
+      return await this.ready
+    } finally {
+      this.ready = undefined
+    }
   }
 
   private async connect(): Promise<number> {
     if (!this.ensureStarted()) {
-      this.ready = undefined
       throw new Error('Concord core failed to start')
     }
     const opened = openSession((frame: Uint8Array) => {
       this.onFrame(frame)
     })
     if (opened <= 0) {
-      this.ready = undefined
       throw new Error('Concord core failed to open session')
     }
     this.session = opened
@@ -122,13 +125,11 @@ export class ConcordClient {
         protocol: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION },
         client: { name: 'flclash-ohos-vpn', version: '1' },
       }
-      await this.dispatch(opened, 'core.hello', params, RPC_TIMEOUT_MS)
+      await this.dispatch(opened, 'core.hello', params, STARTUP_RPC_TIMEOUT_MS)
       return opened
     } catch (err) {
       this.dropSession(err instanceof Error ? err : new Error(`${err}`))
       throw err instanceof Error ? err : new Error(`${err}`)
-    } finally {
-      this.ready = undefined
     }
   }
 
@@ -220,12 +221,6 @@ export class ConcordClient {
     return this.dispatch(active, method, params, timeoutMs)
   }
 
-  send(method: string, params?: Object): void {
-    this.call(method, params).catch((err: Error) => {
-      console.log(`Concord RPC ${method} failed <= ${err.message ?? err}`)
-    })
-  }
-
   forceGC(): void {
     if (this.releasing || this.session === 0) {
       return
@@ -237,16 +232,11 @@ export class ConcordClient {
     })
   }
 
-  updateDns(servers: string[]): void {
+  async updateNetwork(servers: string[], interfaceChanged: boolean): Promise<void> {
     const payload: Record<string, Object> = {}
     payload['dnsServers'] = servers
-    this.send('network.update', payload)
-  }
-
-  resetNetwork(): void {
-    const payload: Record<string, Object> = {}
-    payload['interfaceChanged'] = true
-    this.send('network.update', payload)
+    payload['interfaceChanged'] = interfaceChanged
+    await this.call('network.update', payload, STARTUP_RPC_TIMEOUT_MS)
   }
 
   async startTun(
@@ -257,7 +247,10 @@ export class ConcordClient {
     if (!this.ensureStarted()) {
       throw new Error('Concord core is not running')
     }
-    setPlatformHost(protect)
+    const session = await this.ensureReady()
+    if (setPlatformHost(protect) !== 0) {
+      throw new Error('Concord failed to register VPN socket protection')
+    }
     try {
       const handle = adoptFd(fd)
       if (handle <= 0) {
@@ -272,7 +265,7 @@ export class ConcordClient {
       if (options.congestionController && options.congestionController.length > 0) {
         params.congestionController = options.congestionController
       }
-      await this.call('tun.start', params)
+      await this.dispatch(session, 'tun.start', params, RPC_TIMEOUT_MS)
     } catch (err) {
       setPlatformHost(null)
       throw err instanceof Error ? err : new Error(`${err}`)

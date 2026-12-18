@@ -9,8 +9,8 @@ export default class NetworkManager {
   private preDnsList: string[] = []
   private lastActiveNetId: number | null = null
   private updateTimer: number = -1
-  private onDnsUpdate: ((s: string) => void) | null = null
-  private onNetworkChanged: (() => void) | null = null
+  private onDnsUpdate: ((servers: string[], changed: boolean) => Promise<void>) | null = null
+  private pendingUpdate: Promise<void> | undefined
 
   private asSocketAddressText(address: connection.NetAddress, port: number): string {
     if (address.family === 2 || address.address.includes(':')) {
@@ -72,13 +72,21 @@ export default class NetworkManager {
   }
 
   private seedExistingNetworks(): void {
+    let defaultNetId: number | null = null
     try {
       const defaultNet = connection.getDefaultNetSync()
+      defaultNetId = defaultNet.netId
       this.seedNetwork(defaultNet)
     } catch (_err) {
     }
     try {
       const nets = connection.getAllNetsSync()
+      const ids = new Set(nets.map((net: connection.NetHandle) => net.netId))
+      for (const id of Array.from(this.networkMap.keys())) {
+        if (!ids.has(id) && id !== defaultNetId) {
+          this.networkMap.delete(id)
+        }
+      }
       for (const netHandle of nets) {
         this.seedNetwork(netHandle)
       }
@@ -101,12 +109,12 @@ export default class NetworkManager {
     }, DNS_UPDATE_DELAY_MS)
   }
 
-  refresh(): void {
+  refresh(): Promise<void> {
     this.seedExistingNetworks()
-    this.flushNetworkUpdate()
+    return this.flushNetworkUpdate()
   }
 
-  private flushNetworkUpdate(): void {
+  private async flushNetworkUpdate(): Promise<void> {
     const callback = this.onDnsUpdate
     if (!callback) {
       return
@@ -114,6 +122,15 @@ export default class NetworkManager {
     let bestNetId: number | null = null
     let bestNetwork: Network | null = null
     let bestRank: number = Number.MAX_SAFE_INTEGER
+    let defaultNetId: number | null = null
+    try {
+      defaultNetId = connection.getDefaultNetSync().netId
+    } catch (_err) {
+    }
+    if (defaultNetId !== null &&
+      this.networkMap.get(defaultNetId)?.bearerTypes.includes(connection.NetBearType.BEARER_VPN)) {
+      defaultNetId = this.lastActiveNetId
+    }
 
     const netIds: number[] = Array.from(this.networkMap.keys())
     for (let i = 0; i < netIds.length; i++) {
@@ -122,10 +139,11 @@ export default class NetworkManager {
       if (!network) {
         continue
       }
-      const rank: number = this.bearerPriority(network.bearerTypes)
-      if (rank < 0) {
+      const priority = this.bearerPriority(network.bearerTypes)
+      if (priority < 0) {
         continue
       }
+      const rank = netId === defaultNetId ? 0 : priority + 1
       const isBetter: boolean =
         bestNetwork === null ||
         rank < bestRank ||
@@ -139,12 +157,9 @@ export default class NetworkManager {
       }
     }
 
-    if (bestNetId !== null) {
-      if (this.lastActiveNetId !== null && this.lastActiveNetId !== bestNetId) {
-        this.onNetworkChanged?.()
-      }
-      this.lastActiveNetId = bestNetId
-    }
+    const previousId = this.lastActiveNetId
+    const previousDns = this.preDnsList
+    const changed = previousId !== null && previousId !== bestNetId
 
     const rawDnses: connection.NetAddress[] = bestNetwork !== null ? bestNetwork.dnses : []
     const dnsList: string[] = Array.from(
@@ -154,26 +169,30 @@ export default class NetworkManager {
           .map((address: connection.NetAddress) => this.asSocketAddressText(address, 53))
       )
     )
-    if (dnsList.length === 0) {
+    if (!changed && dnsList.length === this.preDnsList.length &&
+      dnsList.every((dns: string, i: number) => dns === this.preDnsList[i])) {
+      await this.pendingUpdate
       return
     }
-    if (dnsList.length === this.preDnsList.length && dnsList.every((dns: string, i: number) => dns === this.preDnsList[i])) {
-      return
-    }
+    this.lastActiveNetId = bestNetId
     this.preDnsList = dnsList
-    callback(dnsList.join(','))
+    this.pendingUpdate = callback(dnsList, changed).catch((err: Error) => {
+      if (this.preDnsList === dnsList) {
+        this.preDnsList = previousDns
+        this.lastActiveNetId = previousId
+      }
+      console.error(`Concord network.update failed: ${err.message ?? err}`)
+    })
+    await this.pendingUpdate
   }
 
-  subscribe(callback: (s: string) => void, onNetworkChanged?: () => void): Promise<void> {
+  subscribe(callback: (servers: string[], changed: boolean) => Promise<void>): Promise<void> {
     if (this.netConnection !== null) {
       this.onDnsUpdate = callback
-      this.onNetworkChanged = onNetworkChanged ?? null
-      this.refresh()
-      return Promise.resolve()
+      return this.refresh()
     }
     return new Promise<void>((resolve, reject) => {
       this.onDnsUpdate = callback
-      this.onNetworkChanged = onNetworkChanged ?? null
       this.networkMap.clear()
       this.preDnsList = []
       this.lastActiveNetId = null
@@ -249,7 +268,7 @@ export default class NetworkManager {
   unsubscribe(): Promise<void> {
     this.clearTimer()
     this.onDnsUpdate = null
-    this.onNetworkChanged = null
+    this.pendingUpdate = undefined
     this.networkMap.clear()
     this.preDnsList = []
     this.lastActiveNetId = null
