@@ -240,17 +240,6 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     return addresses
   }
 
-  private toTunDns(options: VpnOptions): string[] {
-    if (options.dnsHijacking) {
-      return [NET_ANY]
-    }
-    const servers: string[] = [DNS]
-    if (options.ipv6) {
-      servers.push(DNS6)
-    }
-    return servers
-  }
-
   private protect(socketFd: number): Promise<boolean> {
     const conn = this.vpnConnection
     if (!conn) {
@@ -374,7 +363,8 @@ export default class VpnExtAbility extends VpnExtensionAbility {
         {
           mtu,
           address: this.toTunAddresses(vpnOptions),
-          dns: this.toTunDns(vpnOptions),
+          // Containers may ignore VpnConfig DNS. Concord matches this wildcard on both families at port 53.
+          dns: [NET_ANY],
           congestionController: vpnOptions.congestionController ?? '',
         },
       )).then(() => {
