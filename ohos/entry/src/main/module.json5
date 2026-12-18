@@ -95,6 +95,9 @@
     ],
     "requestPermissions": [
       {
+        "name": "ohos.permission.ACCESS_CERT_MANAGER"
+      },
+      {
         "name": "ohos.permission.INTERNET",
         "reason": "$string:permission_reason_internet"
       },

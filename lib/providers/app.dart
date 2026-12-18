@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show Locale;
 
@@ -146,12 +146,10 @@ class Logs extends _$Logs with AutoDisposeNotifierMixin {
 
   Future<bool> exportLogs() async {
     final logString = await encodeLogsTask(value.list);
-    final tempFilePath = await appPath.tempFilePath;
-    final file = File(tempFilePath);
-    await file.safeWriteAsString(logString);
-    bool res = false;
-    res = await picker.saveFileWithPath(logFileName, tempFilePath) != null;
-    return res;
+    if (logString.isEmpty) {
+      throw MessageException(currentAppLocalizations.noData);
+    }
+    return await picker.saveFile(logFileName, utf8.encode(logString)) != null;
   }
 }
 

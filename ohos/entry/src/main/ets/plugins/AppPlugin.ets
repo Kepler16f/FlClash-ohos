@@ -12,6 +12,7 @@ import { DrawableDescriptor } from '@kit.ArkUI'
 import { fileIo as fs } from '@kit.CoreFileKit'
 import { image } from '@kit.ImageKit'
 import { connection } from '@kit.NetworkKit'
+import certificateManager from '@ohos.security.certManager'
 import { publishEvent } from '../utils/Event'
 import { openFormManager } from '../utils/Form'
 import { globalState } from '../GlobalState'
@@ -198,6 +199,25 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     result.success(modified)
   }
 
+  private async userCaEnabled(sha256: string): Promise<boolean | null> {
+    if (!/^[0-9A-F]{64}$/.test(sha256)) {
+      throw new Error('Invalid CA fingerprint')
+    }
+    const list = await certificateManager.getAllUserTrustedCertificates()
+    const certificates: certificateManager.CertAbstract[] = list.certList ?? []
+    for (const entry of certificates) {
+      const details = await certificateManager.getUserTrustedCertificate(entry.uri)
+      const info = details.certInfo
+      if (!info) {
+        throw new Error('Missing certificate details')
+      }
+      if (info.fingerprintSha256.replace(/[:\s]/g, '').toUpperCase() === sha256) {
+        return info.state
+      }
+    }
+    return null
+  }
+
   onMethodCall(call: MethodCall, result: MethodResult): void {
     switch (call.method) {
       case 'getDeviceInfo': {
@@ -277,12 +297,12 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       case 'hasRootAccess':
         result.success(false)
         break
-      case 'locateCaCertificate': {
-        const found = new Map<string, boolean>()
-        found.set('user', false)
-        found.set('system', false)
-        found.set('root', false)
-        result.success(found)
+      case 'ohosUserCaEnabled': {
+        this.userCaEnabled(call.args as string).then((enabled: boolean | null) => {
+          result.success(enabled)
+        }).catch((err: Error) => {
+          result.error('CA_QUERY_FAILED', err.message ?? `${err}`, '')
+        })
         break
       }
       case 'getLastExitInfo':

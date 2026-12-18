@@ -285,6 +285,9 @@ class App extends AppIconSource {
     return methodChannel.invokeMethod<bool>('openAppSettings');
   }
 
+  Future<bool?> ohosUserCaEnabled(String sha256) =>
+      methodChannel.invokeMethod<bool>('ohosUserCaEnabled', sha256);
+
   Future<({bool user, bool system, bool root})> locateCaCertificate(
     List<int> der,
   ) async {

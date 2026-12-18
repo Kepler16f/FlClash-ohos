@@ -12,6 +12,7 @@ import 'package:fl_clash/common/mitm_network.dart';
 import 'package:fl_clash/common/mitm_trust.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/plugins/app.dart' show app;
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' show join;
@@ -64,6 +65,20 @@ class MitmTrustState extends _$MitmTrustState {
     final MitmTrustCheck check;
     if (ca == null) {
       check = const MitmTrustCheck(MitmTrust.notGenerated);
+    } else if (store == null && system.isOhos) {
+      try {
+        final enabled = await app!.ohosUserCaEnabled(mitmSha256Hex(ca));
+        check = MitmTrustCheck(switch (enabled) {
+          true => MitmTrust.ready,
+          false => MitmTrust.untrusted,
+          null => MitmTrust.notInstalled,
+        });
+      } catch (_) {
+        if (ref.mounted) {
+          _record(ca, const MitmTrustCheck(MitmTrust.untrusted));
+        }
+        rethrow;
+      }
     } else if (store == null) {
       check = const MitmTrustCheck(MitmTrust.notInstalled);
     } else {

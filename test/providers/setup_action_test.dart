@@ -94,6 +94,20 @@ class TestCommonAction extends CommonAction {
   }
 }
 
+class _OhosToggleSetup extends SetupAction {
+  final requests = <bool>[];
+
+  @override
+  bool get isOhos => true;
+
+  @override
+  Future<bool> setRunning(bool running, {bool initialize = false}) async {
+    requests.add(running);
+    ref.read(runTimeProvider.notifier).value = running ? 0 : null;
+    return true;
+  }
+}
+
 class TestSetupAction extends SetupAction {
   final List<bool> coreRunningCalls = [];
 
@@ -1175,6 +1189,30 @@ void main() {
         )
         .then((_) => Future<void>.delayed(Duration.zero));
   }
+
+  test('OHOS dashboard restarts without Android observations', () async {
+    final setup = _OhosToggleSetup();
+    final scoped = ProviderContainer(
+      overrides: [
+        setupActionProvider.overrideWith(() => setup),
+        commonActionProvider.overrideWith(TestCommonAction.new),
+        coreHandlerProvider.overrideWithValue(
+          CoreController.scoped(CoreLib.scoped(Service(), api: MockCoreApi())),
+        ),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    scoped.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    scoped.read(initProvider.notifier).value = true;
+    final toggle = scoped.read(commonActionProvider.notifier).toggleRunning;
+    for (final running in [true, false, true]) {
+      toggle();
+      await pumpEventQueue();
+      expect(scoped.read(isStartProvider), running);
+      expect(scoped.read(androidServiceViewProvider).animation, isNull);
+    }
+    expect(setup.requests, [true, false, true]);
+  });
 
   group('android service dispatch', () {
     const serviceChannel = MethodChannel('$packageName/service');

@@ -18,13 +18,14 @@ class CommonAction extends _$CommonAction {
 
   void toggleRunning() {
     final running = !ref.read(isStartProvider);
-    if (!ref.read(safeModeProvider) && _core.androidService != null) {
+    final setup = ref.read(setupActionProvider.notifier);
+    if (setup._dispatch is _AndroidRun) {
       final view = ref.read(androidServiceViewProvider);
       if (running && (!view.known || view.animation == true)) return;
       ref.read(androidServiceViewProvider.notifier).animate(running);
     }
     if (running && ref.read(coreStatusProvider) == CoreStatus.disconnected) {
-      ref.read(setupActionProvider.notifier).resumeOnRestart();
+      setup.resumeOnRestart();
       unawaited(
         globalState.safeRun(ref.read(coreActionProvider.notifier).restartCore),
       );
@@ -32,12 +33,10 @@ class CommonAction extends _$CommonAction {
     }
     unawaited(
       globalState.safeRun(
-        () => ref
-            .read(setupActionProvider.notifier)
-            .setRunning(
-              running,
-              initialize: running && !ref.read(initProvider),
-            ),
+        () => setup.setRunning(
+          running,
+          initialize: running && !ref.read(initProvider),
+        ),
       ),
     );
   }
