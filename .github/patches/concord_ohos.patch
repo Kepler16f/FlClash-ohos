@@ -432,3 +432,42 @@ index 066e22d..f36c164 100644
  }
  
  fn build(options: &Options) -> Result<Built, String> {
+
+diff --git a/crates/tsnet/src/lib.rs b/crates/tsnet/src/lib.rs
+index f4a8b386..6b5f1cd9 100644
+--- a/crates/tsnet/src/lib.rs
++++ b/crates/tsnet/src/lib.rs
+@@ -1246,0 +1247,33 @@ mod tests {
++    #[cfg(any(target_os = "linux", target_os = "android"))]
++    if let Some(dir) = concord_library_dir() {
++        out.push(dir.join(LIBRARY_NAME));
++    }
++#[cfg(any(target_os = "linux", target_os = "android"))]
++fn concord_library_dir() -> Option<PathBuf> {
++    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
++    mapped_concord_library_dir(&maps)
++}
++
++#[cfg(any(target_os = "linux", target_os = "android"))]
++fn mapped_concord_library_dir(maps: &str) -> Option<PathBuf> {
++    maps.lines().find_map(|line| {
++        let path = line.split_whitespace().nth(5)?;
++        let path = path.strip_suffix(" (deleted)").unwrap_or(path);
++        let path = PathBuf::from(path);
++        (path.file_name()? == "libconcord.so").then(|| path.parent().map(PathBuf::from))?
++    })
++}
++
++    #[cfg(any(target_os = "linux", target_os = "android"))]
++    #[test]
++    fn finds_the_tailscale_library_beside_the_mapped_core() {
++        let maps = concat!(
++            "1000-2000 r--p 00000000 00:00 0 /system/bin/appspawn\n",
++            "3000-4000 r--p 00000000 00:00 0 ",
++            "/data/storage/el1/bundle/libs/arm64-v8a/libconcord.so\n",
++        );
++        assert_eq!(
++            mapped_concord_library_dir(maps),
++            Some(PathBuf::from("/data/storage/el1/bundle/libs/arm64-v8a")),
++        );
++    }

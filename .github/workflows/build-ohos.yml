@@ -234,7 +234,7 @@ jobs:
           fi
 
           mkdir -p dist
-          HAP_NAME="FlClash-${VERSION}-ohos-arm64-unsigned.hap"
+          HAP_NAME="FlClash-${VERSION}-arm64-unsigned.hap"
           CHECKSUMS_NAME="FlClash-${VERSION}-SHA256SUMS"
           cp "$HAP" "dist/$HAP_NAME"
           (cd dist && sha256sum "$HAP_NAME" > SHA256SUMS && cp SHA256SUMS "$CHECKSUMS_NAME")

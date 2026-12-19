@@ -18,7 +18,7 @@
         <tr>
             <td>HarmonyOS NEXT (OHOS)</td>
             <td>
-                <a href="https://github.com/Kepler16f/FlClash-ohos/releases/download/TAG/FlClash-VERSION-ohos-arm64-unsigned.hap"><img src="https://img.shields.io/badge/HAP-ARM64-0A59F7.svg"></a>
+                <a href="https://github.com/Kepler16f/FlClash-ohos/releases/download/TAG/FlClash-VERSION-arm64-unsigned.hap"><img src="https://img.shields.io/badge/HAP-ARM64-0A59F7.svg"></a>
             </td>
         </tr>
     </tbody>
