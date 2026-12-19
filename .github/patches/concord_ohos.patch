@@ -434,14 +434,21 @@ index 066e22d..f36c164 100644
  fn build(options: &Options) -> Result<Built, String> {
 
 diff --git a/crates/tsnet/src/lib.rs b/crates/tsnet/src/lib.rs
-index f4a8b386..6b5f1cd9 100644
+index f4a8b386..3abad7f6 100644
 --- a/crates/tsnet/src/lib.rs
 +++ b/crates/tsnet/src/lib.rs
-@@ -1246,0 +1247,33 @@ mod tests {
+@@ -132,4 +132,8 @@ fn candidates(elevated: bool) -> Vec<PathBuf> {
+         out.push(PathBuf::from(path));
+     }
 +    #[cfg(any(target_os = "linux", target_os = "android"))]
 +    if let Some(dir) = concord_library_dir() {
 +        out.push(dir.join(LIBRARY_NAME));
 +    }
+     if let Some(dir) = std::env::current_exe()
+         .ok()
+@@ -148,4 +152,19 @@ fn candidates(elevated: bool) -> Vec<PathBuf> {
+ }
+-
 +#[cfg(any(target_os = "linux", target_os = "android"))]
 +fn concord_library_dir() -> Option<PathBuf> {
 +    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
@@ -458,6 +465,11 @@ index f4a8b386..6b5f1cd9 100644
 +    })
 +}
 +
+ /// Process-wide, even when several nodes share this runtime.
+ pub fn runtime_bytes() -> Option<u64> {
+@@ -787,3 +806,16 @@ mod tests {
+     }
+-
 +    #[cfg(any(target_os = "linux", target_os = "android"))]
 +    #[test]
 +    fn finds_the_tailscale_library_beside_the_mapped_core() {
@@ -471,3 +483,5 @@ index f4a8b386..6b5f1cd9 100644
 +            Some(PathBuf::from("/data/storage/el1/bundle/libs/arm64-v8a")),
 +        );
 +    }
++
+     struct Loaded(Arc<AtomicBool>);
