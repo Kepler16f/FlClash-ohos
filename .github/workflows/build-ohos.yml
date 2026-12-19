@@ -78,6 +78,12 @@ jobs:
             plugins/rust_api/rust
           cache-directories: .dart_tool/hooks_runner
 
+      - name: Setup Go for Tailscale runtime
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: concord/crates/tsnet/go/go.sum
+
       - name: Build Concord core for OpenHarmony (arm64)
         working-directory: concord
         run: |
@@ -114,12 +120,20 @@ jobs:
           export BORING_BSSL_RUST_CPPLIB=c++_static
           export AWS_LC_SYS_NO_JITTER_ENTROPY=1
           export CONCORD_PRODUCT_NAME=FlClash
+          export CONCORD_TSNET_REQUIRED=1
 
           cargo build --release --locked --target aarch64-unknown-linux-ohos -p concord-android
 
           mkdir -p ../ohos/core/libs/arm64-v8a
           cp target/aarch64-unknown-linux-ohos/release/libconcord.so ../ohos/core/libs/arm64-v8a/libconcord.so
+          TSNET_LIBRARY="$(find target/aarch64-unknown-linux-ohos/release/build -path '*/out/libconcord_tsnet.so' -type f -print -quit)"
+          if [ -z "$TSNET_LIBRARY" ]; then
+            echo "::error::Concord Tailscale runtime was not built"
+            exit 1
+          fi
+          cp "$TSNET_LIBRARY" ../ohos/core/libs/arm64-v8a/libconcord_tsnet.so
           ls -lh ../ohos/core/libs/arm64-v8a/libconcord.so
+          ls -lh ../ohos/core/libs/arm64-v8a/libconcord_tsnet.so
         timeout-minutes: 30
 
       - name: Cache Flutter-ohos SDK
