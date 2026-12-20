@@ -485,3 +485,88 @@ index f4a8b386..3abad7f6 100644
 +    }
 +
      struct Loaded(Arc<AtomicBool>);
+diff --git a/crates/tsnet/src/stage.rs b/crates/tsnet/src/stage.rs
+index 4751e79..f33db0a 100644
+--- a/crates/tsnet/src/stage.rs
++++ b/crates/tsnet/src/stage.rs
+@@ -2,8 +2,10 @@
+ //! the Core it starts with privileges: a library swapped in beside the Core must not run in it.
+ //! The bytes are checked, then loaded from where nobody else can change them: an anonymous
+-//! memfd on Linux, elsewhere a directory made new for this process that only it may write.
++//! memfd on desktop Linux, the installed bundle on OHOS, or a private directory elsewhere.
+
+ use std::fs;
+-use std::io::{self, Write as _};
++use std::io;
++#[cfg(any(not(target_env = "ohos"), test))]
++use std::io::Write as _;
+ use std::path::Path;
+
+@@ -33,4 +35,11 @@ pub(crate) enum Opened {
+
+ pub(crate) fn open(path: &Path, elevated: bool) -> Result<Opened, LoadError> {
++    #[cfg(target_env = "ohos")]
++    if !bundle_library(path) {
++        return Ok(Opened::Missing(format!(
++            "{}: not an OHOS bundle library",
++            path.display()
++        )));
++    }
+     let Some(pinned) = PINNED else {
+         // SAFETY: the library is Concord's own Go build; loading runs the Go runtime's
+@@ -46,7 +55,11 @@ pub(crate) fn open(path: &Path, elevated: bool) -> Result<Opened, LoadError> {
+     };
+     check(path, &bytes, pinned, elevated)?;
+-    load(&bytes)
+-        .map(Opened::Loaded)
+-        .map_err(|err| LoadError::Stage(err.to_string()))
++    #[cfg(target_env = "ohos")]
++    // SAFETY: OHOS protects the installed bundle from app writes and rejects /proc/self/fd.
++    let library = unsafe { libloading::Library::new(path) }
++        .map_err(|err| LoadError::Stage(format!("{}: {err}", path.display())));
++    #[cfg(not(target_env = "ohos"))]
++    let library = load(&bytes).map_err(|err| LoadError::Stage(err.to_string()));
++    library.map(Opened::Loaded)
+ }
+
+@@ -86,5 +99,19 @@ fn check(path: &Path, bytes: &[u8], pinned: &'static str, elevated: bool) -> Res
+ }
+
+-#[cfg(target_os = "linux")]
++#[cfg(any(target_env = "ohos", test))]
++fn bundle_library(path: &Path) -> bool {
++    use std::path::Component::Normal;
++
++    let Ok(relative) = path.strip_prefix("/data/storage/el1/bundle/libs") else {
++        return false;
++    };
++    let mut parts = relative.components();
++    matches!(
++        (parts.next(), parts.next(), parts.next()),
++        (Some(Normal(_)), Some(Normal(file)), None) if file == crate::LIBRARY_NAME
++    )
++}
++
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ fn load(bytes: &[u8]) -> io::Result<libloading::Library> {
+     use std::os::fd::{AsRawFd, FromRawFd};
+@@ -285,4 +312,19 @@ mod tests {
+     use super::*;
+
++    #[test]
++    fn ohos_only_loads_the_installed_runtime() {
++        let libs = Path::new("/data/storage/el1/bundle/libs");
++        for dir in ["arm64", "arm64-v8a"] {
++            assert!(bundle_library(&libs.join(dir).join(crate::LIBRARY_NAME)));
++        }
++        assert!(!bundle_library(&libs.join("../").join(crate::LIBRARY_NAME)));
++        assert!(!bundle_library(&libs.join("arm64/libother.so")));
++        assert!(!bundle_library(Path::new("/proc/self/fd/42")));
++        assert!(!bundle_library(
++            &Path::new("/tmp").join(crate::LIBRARY_NAME)
++        ));
++        assert!(!bundle_library(Path::new(crate::LIBRARY_NAME)));
++    }
++
+     #[test]
+     fn what_the_build_script_leaves_empty_is_no_pin() {
