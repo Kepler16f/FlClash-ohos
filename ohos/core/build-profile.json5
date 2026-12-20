@@ -33,8 +33,8 @@
       },
       "nativeLib": {
         "debugSymbol": {
-          "strip": true,
-          "exclude": ["libconcord_tsnet.so"]
+          "strip": false,
+          "exclude": []
         },
         "filter": {
           "excludes": [
