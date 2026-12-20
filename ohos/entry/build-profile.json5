@@ -22,7 +22,7 @@
       "nativeLib": {
         "debugSymbol": {
           "strip": true,
-          "exclude": []
+          "exclude": ["libconcord_tsnet.so"]
         },
         "filter": {
           "excludes": [

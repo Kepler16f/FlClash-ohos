@@ -122,18 +122,9 @@ jobs:
           export CONCORD_PRODUCT_NAME=FlClash
           export CONCORD_TSNET_REQUIRED=1
 
-          cargo build --release --locked --target aarch64-unknown-linux-ohos -p concord-android
-
-          mkdir -p ../ohos/core/libs/arm64-v8a
-          cp target/aarch64-unknown-linux-ohos/release/libconcord.so ../ohos/core/libs/arm64-v8a/libconcord.so
-          TSNET_LIBRARY="$(find target/aarch64-unknown-linux-ohos/release/build -path '*/out/libconcord_tsnet.so' -type f -print -quit)"
-          if [ -z "$TSNET_LIBRARY" ]; then
-            echo "::error::Concord Tailscale runtime was not built"
-            exit 1
-          fi
-          cp "$TSNET_LIBRARY" ../ohos/core/libs/arm64-v8a/libconcord_tsnet.so
-          ls -lh ../ohos/core/libs/arm64-v8a/libconcord.so
-          ls -lh ../ohos/core/libs/arm64-v8a/libconcord_tsnet.so
+          cargo build --release --locked --target aarch64-unknown-linux-ohos -p concord-android \
+            --message-format=json-render-diagnostics > "$RUNNER_TEMP/concord.jsonl"
+          python3 ../.github/ohos_tsnet.py stage "$RUNNER_TEMP/concord.jsonl" ../ohos/core/libs/arm64-v8a
         timeout-minutes: 30
 
       - name: Cache Flutter-ohos SDK
@@ -237,6 +228,7 @@ jobs:
           HAP_NAME="FlClash-${VERSION}-arm64-unsigned.hap"
           CHECKSUMS_NAME="FlClash-${VERSION}-SHA256SUMS"
           cp "$HAP" "dist/$HAP_NAME"
+          python3 .github/ohos_tsnet.py verify "dist/$HAP_NAME"
           (cd dist && sha256sum "$HAP_NAME" > SHA256SUMS && cp SHA256SUMS "$CHECKSUMS_NAME")
           TAG="${GITHUB_REF_NAME}"
           sed -e "s|TAG|${TAG}|g" -e "s|VERSION|${VERSION}|g" .github/release_template.md > dist/release.md
