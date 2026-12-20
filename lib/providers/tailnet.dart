@@ -10,7 +10,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/banner.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'action.dart';
 import 'app.dart';
@@ -145,7 +144,7 @@ class TailnetSignIn extends _$TailnetSignIn {
           return;
         }
       }
-      await launchUrl(Uri.parse(url));
+      await launchExternalUrl(Uri.parse(url));
     } catch (error) {
       if (ref.mounted && !watch.closed) {
         dialogs.showBanner(
