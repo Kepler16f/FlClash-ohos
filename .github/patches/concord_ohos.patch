@@ -570,3 +570,76 @@ index 4751e79..f33db0a 100644
 +
      #[test]
      fn what_the_build_script_leaves_empty_is_no_pin() {
+diff --git a/crates/tsnet/build.rs b/crates/tsnet/build.rs
+index 0a7c226..3cfba7f 100644
+--- a/crates/tsnet/build.rs
++++ b/crates/tsnet/build.rs
+@@ -19,6 +19,7 @@ struct Cargo {
+     target: String,
+     host: String,
+     os: String,
++    env: String,
+     arch: String,
+     out: PathBuf,
+     sources: PathBuf,
+@@ -34,6 +35,7 @@ fn main() {
+         target: var("TARGET"),
+         host: var("HOST"),
+         os: var("CARGO_CFG_TARGET_OS"),
++        env: var("CARGO_CFG_TARGET_ENV"),
+         arch: var("CARGO_CFG_TARGET_ARCH"),
+         out: PathBuf::from(var("OUT_DIR")),
+         sources: PathBuf::from(var("CARGO_MANIFEST_DIR")).join("go"),
+@@ -107,7 +109,7 @@ fn build(cargo: &Cargo, required: bool) -> Result<Built, Refusal> {
+     remove(fs::remove_dir_all(&work))?;
+     fs::create_dir_all(&work)?;
+ 
+-    let target = build_plan::go_target(&cargo.os, &cargo.arch)
++    let target = build_plan::go_target_for(&cargo.os, &cargo.env, &cargo.arch)
+         .ok_or_else(|| Refusal(format!("it is not built for {}", cargo.target)))?;
+     let go_name = env::var_os("GO").unwrap_or_else(|| "go".into());
+     let go = build_plan::find(Path::new(&go_name), env::var_os("PATH").as_deref())
+diff --git a/crates/tsnet/build_plan.rs b/crates/tsnet/build_plan.rs
+index 205371e..ea8522c 100644
+--- a/crates/tsnet/build_plan.rs
++++ b/crates/tsnet/build_plan.rs
+@@ -139,6 +139,25 @@ pub fn go_target(os: &str, arch: &str) -> Option<GoTarget> {
+     Some(GoTarget { os, arch, arm })
+ }
+ 
++pub fn go_target_for(os: &str, env: &str, arch: &str) -> Option<GoTarget> {
++    if os == "linux" && env == "ohos" {
++        return match arch {
++            "aarch64" => Some(GoTarget {
++                os: "openharmony",
++                arch: "arm64",
++                arm: None,
++            }),
++            "x86_64" => Some(GoTarget {
++                os: "openharmony",
++                arch: "amd64",
++                arm: None,
++            }),
++            _ => None,
++        };
++    }
++    go_target(os, arch)
++}
++
+ /// `command` and `link_flags` are what cgo reads, in Go's own quoting.
+ #[derive(Debug, PartialEq, Eq)]
+ pub struct Compiler {
+@@ -175,6 +194,13 @@ pub fn c_compiler(
+         }
+         "windows" if target.arch == "arm64" => ("aarch64-w64-mingw32-clang".into(), Vec::new()),
+         "windows" => ("gcc".into(), Vec::new()),
++        "openharmony" => match named {
++            Some(program) => {
++                link_flags = Some("-Wl,-soname,libconcord_tsnet.so".to_string());
++                (program.to_os_string(), Vec::new())
++            }
++            None => return Err("it names no C compiler for cgo".into()),
++        },
+         _ => match named {
+             Some(program) => (program.to_os_string(), Vec::new()),
+             None if native => ("cc".into(), Vec::new()),

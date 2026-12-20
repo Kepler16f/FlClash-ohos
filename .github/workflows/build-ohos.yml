@@ -78,11 +78,29 @@ jobs:
             plugins/rust_api/rust
           cache-directories: .dart_tool/hooks_runner
 
-      - name: Setup Go for Tailscale runtime
-        uses: actions/setup-go@v5
+      - name: Cache OpenHarmony Go toolchain
+        id: cache-ohos-go
+        uses: actions/cache@v4
         with:
-          go-version: '1.27.3'
-          cache-dependency-path: concord/crates/tsnet/go/go.sum
+          path: ${{ runner.temp }}/ohos-go
+          key: ohos-go-v0.1.0
+
+      - name: Setup OpenHarmony Go toolchain
+        run: |
+          if [ ! -x "$RUNNER_TEMP/ohos-go/go/bin/go" ]; then
+            python3 -c 'import sys; assert sys.version_info >= (3, 12), "Python 3.12+ is required"'
+            git clone -b v0.1.0 --depth 1 https://github.com/DreamistW/go-ohos-port.git "$RUNNER_TEMP/go-ohos-port"
+            python3 "$RUNNER_TEMP/go-ohos-port/scripts/prepare-toolchain.py" "$RUNNER_TEMP/ohos-go"
+          fi
+          echo "GOROOT=$RUNNER_TEMP/ohos-go/go" >> "$GITHUB_ENV"
+          echo "GO=$RUNNER_TEMP/ohos-go/go/bin/go" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ohos-go/go/bin" >> "$GITHUB_PATH"
+
+      - name: Verify OpenHarmony Go toolchain
+        run: |
+          go version
+          go env GOVERSION GOOS GOARCH GOROOT
+          go tool dist list | grep '^openharmony/arm64$'
 
       - name: Build Concord core for OpenHarmony (arm64)
         working-directory: concord
