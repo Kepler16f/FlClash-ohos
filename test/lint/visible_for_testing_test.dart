@@ -87,7 +87,8 @@ Set<String> kotlinSeams(String path, String source) => {
 };
 
 Set<String> _scanSeams() => {
-  for (final entity in Directory('android').listSync(recursive: true))
+  if (Directory('android').existsSync())
+    for (final entity in Directory('android').listSync(recursive: true))
     if (entity is File &&
         entity.path.endsWith('.kt') &&
         !entity.path.contains('${p.separator}build${p.separator}'))
