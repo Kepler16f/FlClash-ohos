@@ -75,7 +75,7 @@ jobs:
           key: ohos-arm64-v2
           workspaces: |
             concord
-            plugins/rust_api/rust
+            plugins/native/rust
           cache-directories: .dart_tool/hooks_runner
 
       - name: Cache OpenHarmony Go toolchain

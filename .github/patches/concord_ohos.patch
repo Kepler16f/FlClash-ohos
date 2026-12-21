@@ -1,16 +1,70 @@
-diff --git a/crates/mitm/Cargo.toml b/crates/mitm/Cargo.toml
-index 878027c..dd458a5 100644
---- a/crates/mitm/Cargo.toml
-+++ b/crates/mitm/Cargo.toml
-@@ -60,7 +60,7 @@ thiserror = { workspace = true }
- tracing = { workspace = true }
- rquickjs = { workspace = true, optional = true }
+diff --git a/crates/dylib/src/lib.rs b/crates/dylib/src/lib.rs
+index ebcd7a2..8759915 100644
+--- a/crates/dylib/src/lib.rs
++++ b/crates/dylib/src/lib.rs
+@@ -13,7 +13,9 @@
  
--[target.'cfg(target_os = "android")'.dependencies]
-+[target.'cfg(any(target_os = "android", target_env = "ohos"))'.dependencies]
- rquickjs = { workspace = true, optional = true, features = ["bindgen"] }
+ use std::ffi::CStr;
+ use std::fs;
+-use std::io::{self, Write as _};
++use std::io;
++#[cfg(any(not(target_env = "ohos"), test))]
++use std::io::Write as _;
+ use std::ops::Deref;
+ use std::path::Path;
  
- [dev-dependencies]
+@@ -90,6 +92,13 @@ pub unsafe fn open(
+     pinned: Option<&'static str>,
+     elevated: bool,
+ ) -> Result<Opened, Error> {
++    #[cfg(target_env = "ohos")]
++    if !bundle_library(path, spec.file_name) {
++        return Ok(Opened::Missing(format!(
++            "{}: not an OHOS bundle library",
++            path.display()
++        )));
++    }
+     let Some(pinned) = pinned else {
+         // SAFETY: the caller vouches for `path`.
+         return Ok(match unsafe { libloading::Library::new(path) } {
+@@ -102,6 +111,14 @@ pub unsafe fn open(
+         Err(err) => return Ok(Opened::Missing(format!("{}: {err}", path.display()))),
+     };
+     check(path, &bytes, pinned, elevated)?;
++    #[cfg(target_env = "ohos")]
++    {
++        // SAFETY: OHOS protects the installed bundle from app writes and rejects /proc/self/fd.
++        let lib = unsafe { libloading::Library::new(path) }
++            .map_err(|err| Error::Stage(format!("{}: {err}", path.display())))?;
++        Ok(Opened::Loaded(lib.into()))
++    }
++    #[cfg(not(target_env = "ohos"))]
+     load(spec, &bytes)
+         .map(Opened::Loaded)
+         .map_err(|err| Error::Stage(err.to_string()))
+@@ -142,7 +159,21 @@ fn check(path: &Path, bytes: &[u8], pinned: &'static str, elevated: bool) -> Res
+     })
+ }
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(any(target_env = "ohos", test))]
++fn bundle_library(path: &Path, file_name: &str) -> bool {
++    use std::path::Component::Normal;
++
++    let Ok(relative) = path.strip_prefix("/data/storage/el1/bundle/libs") else {
++        return false;
++    };
++    let mut parts = relative.components();
++    matches!(
++        (parts.next(), parts.next(), parts.next()),
++        (Some(Normal(_)), Some(Normal(file)), None) if file == file_name
++    )
++}
++
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ fn load(spec: &Spec, bytes: &[u8]) -> io::Result<Library> {
+     use std::os::fd::{AsRawFd, FromRawFd};
+     // SAFETY: a valid NUL-terminated name and flags; the result is checked below.
 diff --git a/crates/platform/src/clock.rs b/crates/platform/src/clock.rs
 index aeb1531..73207c6 100644
 --- a/crates/platform/src/clock.rs
@@ -33,411 +87,53 @@ index aeb1531..73207c6 100644
  pub fn set_system_time(_time: std::time::SystemTime) -> std::io::Result<()> {
      Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
  }
-diff --git a/crates/platform/src/owner/mod.rs b/crates/platform/src/owner/mod.rs
-index 21e7182..d509ce4 100644
---- a/crates/platform/src/owner/mod.rs
-+++ b/crates/platform/src/owner/mod.rs
-@@ -1,6 +1,6 @@
- #[cfg(target_os = "macos")]
- mod darwin;
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- mod linux;
- #[cfg(any(windows, test))]
- #[cfg_attr(
-@@ -58,11 +58,11 @@ pub(super) fn next_table_size(prev: u32, needed: u32) -> Option<u32> {
- pub fn find_owner_blocking(network: Network, src: SocketAddr) -> Option<ProcessInfo> {
-     #[cfg(target_os = "macos")]
-     return darwin::find(network, src);
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-     return linux::find(network, src);
-     #[cfg(windows)]
-     return windows::find(network, src);
--    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-+    #[cfg(not(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), windows)))]
-     {
-         let _ = (network, src);
-         None
 diff --git a/crates/platform/src/sockopt.rs b/crates/platform/src/sockopt.rs
-index 5ec4d35..d8d6232 100644
+index 79cd2ca..0b16d54 100644
 --- a/crates/platform/src/sockopt.rs
 +++ b/crates/platform/src/sockopt.rs
-@@ -75,7 +75,7 @@ pub fn send_space<T: ?Sized>(_stream: &T) -> Option<usize> {
+@@ -76,7 +76,7 @@ pub fn send_space<T: ?Sized>(_stream: &T) -> Option<usize> {
  
  /// Whether TCP keep-alive may be turned on; mihomo keeps it off on Android whatever the profile
  /// says (`component/keepalive/tcp_keepalive.go::SetDisableKeepAlive`).
 -pub const KEEP_ALIVE: bool = !cfg!(target_os = "android");
 +pub const KEEP_ALIVE: bool = !cfg!(any(target_os = "android", target_env = "ohos"));
  
- /// Whether a nonblocking TCP write goes through [`try_send_vectored`] instead of the stream's own.
- pub const TRY_SEND_VECTORED: bool = cfg!(target_os = "linux");
-diff --git a/crates/tun/Cargo.toml b/crates/tun/Cargo.toml
-index bb94da8..f103359 100644
---- a/crates/tun/Cargo.toml
-+++ b/crates/tun/Cargo.toml
-@@ -51,7 +51,7 @@ windows-sys = { workspace = true, features = [
- [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
- mio = { workspace = true }
+ /// The keep-alive idle time and probe interval where the profile gives none or zero: sing-box's,
+ /// not the 15 s mihomo takes from Go.
+diff --git a/crates/tsnet/build_plan.rs b/crates/tsnet/build_plan.rs
+index 00381ad..b39ac16 100644
+--- a/crates/tsnet/build_plan.rs
++++ b/crates/tsnet/build_plan.rs
+@@ -124,8 +124,7 @@ pub struct GoTarget {
  
--[target.'cfg(target_os = "linux")'.dependencies]
-+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
- rtnetlink = { workspace = true }
- 
- [dev-dependencies]
-diff --git a/crates/tun/src/device/mod.rs b/crates/tun/src/device/mod.rs
-index 25d0f8d..30af7b2 100644
---- a/crates/tun/src/device/mod.rs
-+++ b/crates/tun/src/device/mod.rs
-@@ -3,17 +3,18 @@ use std::task::{Context, Poll, ready};
- 
- use crate::options::TunOptions;
- 
--#[cfg(target_os = "android")]
-+#[cfg(any(target_os = "android", target_env = "ohos"))]
- mod android;
- #[cfg(target_os = "macos")]
- mod apple;
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- mod linux;
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- pub(crate) use self::linux::add_ipv4_addresses;
- #[cfg(not(any(
--    target_os = "linux",
-+    all(target_os = "linux", not(target_env = "ohos")),
-     target_os = "android",
-+    target_env = "ohos",
-     target_os = "macos",
-     windows
- )))]
-@@ -228,13 +229,13 @@ pub struct TunDevice {
-     inner: DeviceIo,
-     name: String,
-     index: Option<u32>,
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-     offload: linux::Offload,
- }
- 
- impl TunDevice {
-     /// Whether [`create`](Self::create) turns on offload where the kernel supports it.
--    pub const OFFLOADS: bool = cfg!(target_os = "linux");
-+    pub const OFFLOADS: bool = cfg!(all(target_os = "linux", not(target_env = "ohos")));
- 
-     /// Creates the interface with every address of `options`, except further IPv4 addresses on
-     /// Linux, which take netlink and are added by `TunRunner::start`. The builder takes the
-@@ -243,9 +244,9 @@ impl TunDevice {
-     /// `:112`). On Linux an address already there is skipped (`tun_linux.go:185`, `:194`). A
-     /// failure drops the device, and the interface with the addresses already added
-     /// goes with it.
--    #[cfg(not(target_os = "android"))]
-+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-     pub fn create(options: &TunOptions) -> io::Result<Self> {
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         match Self::build(options, true) {
-             Ok(device) => return Ok(device),
-             Err(err) => {
-@@ -255,9 +256,9 @@ impl TunDevice {
-         Self::build(options, false)
-     }
- 
--    #[cfg(not(target_os = "android"))]
-+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-     #[cfg_attr(
--        not(target_os = "linux"),
-+        not(all(target_os = "linux", not(target_env = "ohos"))),
-         allow(unused_variables, reason = "offload is Linux-only")
-     )]
-     fn build(options: &TunOptions, offload: bool) -> io::Result<Self> {
-@@ -269,11 +270,11 @@ impl TunDevice {
-         // does (`tun_windows.go:155-164`).
-         #[cfg(windows)]
-         let mut builder = tun_rs::DeviceBuilder::new().mtu_v4(mtu);
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         let queues = concord_common::task::runtime_workers().unwrap_or_else(|| {
-             std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
-         });
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         {
-             builder = builder.offload(offload).multi_queue(queues > 1);
+ pub fn go_target(os: &str, env: &str, arch: &str) -> Option<GoTarget> {
+     let os = match os {
+-        // Go has no HarmonyOS port, and its Linux one assumes glibc or musl's ABI.
+-        _ if env == "ohos" => return None,
++        "linux" if env == "ohos" => "openharmony",
+         "macos" => "darwin",
+         "windows" => "windows",
+         "linux" => "linux",
+@@ -177,6 +176,13 @@ pub fn c_compiler(
          }
-@@ -312,7 +313,7 @@ impl TunDevice {
-         for prefix in options.inet6_address.iter().skip(1) {
-             if let std::net::IpAddr::V6(addr) = prefix.addr() {
-                 match device.add_address_v6(addr, prefix.len()) {
--                    #[cfg(target_os = "linux")]
-+                    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-                     Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-                     other => other?,
-                 }
-@@ -320,7 +321,7 @@ impl TunDevice {
-         }
-         #[cfg(windows)]
-         self::windows::add_ipv4_addresses(device.if_index()?, &options.inet4_address)?;
--        #[cfg(not(any(target_os = "linux", windows)))]
-+        #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), windows)))]
-         for prefix in options.inet4_address.iter().skip(1) {
-             if let std::net::IpAddr::V4(addr) = prefix.addr() {
-                 device.add_address_v4(addr, prefix.len())?;
-@@ -329,11 +330,11 @@ impl TunDevice {
-         #[cfg(windows)]
-         set_windows_dns(&device, options)?;
-         #[cfg_attr(
--            not(target_os = "linux"),
-+            not(all(target_os = "linux", not(target_env = "ohos"))),
-             allow(unused_mut, reason = "offload is Linux-only")
-         )]
-         let mut tun = Self::wrap(device);
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         if offload {
-             use std::os::fd::AsRawFd;
- 
-@@ -343,14 +344,14 @@ impl TunDevice {
-                 tun.offload.segment_limit = crate::vnet::SEGMENT_LIMIT;
-             }
-         }
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         {
-             tun.offload.queues = queues;
-         }
-         Ok(tun)
-     }
- 
--    #[cfg(target_os = "android")]
-+    #[cfg(any(target_os = "android", target_env = "ohos"))]
-     pub fn create(_options: &TunOptions) -> io::Result<Self> {
-         Err(io::Error::new(
-             io::ErrorKind::Unsupported,
-@@ -382,15 +383,15 @@ impl TunDevice {
-                 tracing::warn!("utun pending-packet limit not set: {err}");
-             }
-         }
--        #[cfg(not(target_os = "android"))]
-+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-         let (name, index) = (inner.name().unwrap_or_default(), inner.if_index().ok());
--        #[cfg(target_os = "android")]
-+        #[cfg(any(target_os = "android", target_env = "ohos"))]
-         let (name, index) = (String::new(), None);
-         TunDevice {
-             inner: DeviceIo::Tokio(inner),
-             name,
-             index,
--            #[cfg(target_os = "linux")]
-+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-             offload: linux::Offload::default(),
-         }
-     }
-@@ -432,7 +433,7 @@ pub(crate) struct Keeper {
-     pub(crate) _held: Option<Box<dyn Send + Sync>>,
- }
- 
--#[cfg(all(test, target_os = "linux"))]
-+#[cfg(all(test, target_os = "linux", not(target_env = "ohos")))]
- mod tests {
-     use std::process::Command;
- 
-diff --git a/crates/tun/src/device/queued.rs b/crates/tun/src/device/queued.rs
-index ef657c6..2124caf 100644
---- a/crates/tun/src/device/queued.rs
-+++ b/crates/tun/src/device/queued.rs
-@@ -25,7 +25,7 @@ macro_rules! queued_device {
-             };
-             let budget = ready!(tokio::task::coop::poll_proceed(cx));
-             let result = ready.write_now(|| {
--                #[cfg(target_os = "linux")]
-+                #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-                 if self.offload.vnet {
-                     let header = crate::vnet::header_for(packet, 0);
-                     let parts = [IoSlice::new(&header), IoSlice::new(packet)];
-diff --git a/crates/tun/src/lib.rs b/crates/tun/src/lib.rs
-index 752ecdd..c898e69 100644
---- a/crates/tun/src/lib.rs
-+++ b/crates/tun/src/lib.rs
-@@ -8,7 +8,7 @@ mod reactor;
- pub mod route;
- mod runner;
- mod stack;
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- mod vnet;
- #[cfg(windows)]
- mod wintun;
-diff --git a/crates/tun/src/options.rs b/crates/tun/src/options.rs
-index 31fa54c..96643e5 100644
---- a/crates/tun/src/options.rs
-+++ b/crates/tun/src/options.rs
-@@ -207,7 +207,7 @@ impl TunOptions {
- 
-     /// A macOS utun is named by its kernel unit, so any other name is left for the kernel to pick,
-     /// as mihomo picks one itself.
--    #[cfg(not(target_os = "android"))]
-+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-     pub(crate) fn device_name(&self, os: crate::route::Os) -> Option<&str> {
-         let name = self.device.as_deref().filter(|name| !name.is_empty())?;
-         let named_by_unit = name
-@@ -254,7 +254,7 @@ mod tests {
-     }
- 
-     #[test]
--    #[cfg(not(target_os = "android"))]
-+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
-     fn macos_leaves_a_name_that_is_not_a_utun_unit_to_the_kernel() {
-         use crate::route::Os;
- 
-diff --git a/crates/tun/src/route/linux.rs b/crates/tun/src/route/linux.rs
-index 75bfbed..a771eb7 100644
---- a/crates/tun/src/route/linux.rs
-+++ b/crates/tun/src/route/linux.rs
-@@ -9,7 +9,7 @@ use crate::options::{Prefix, TunOptions};
- 
- const REDIRECT_RULE_PRIORITY: u32 = 1;
- 
--#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "Linux runtime"))]
-+#[cfg_attr(not(all(target_os = "linux", not(target_env = "ohos"))), allow(dead_code, reason = "Linux runtime"))]
- pub(crate) fn next_rule_priority(priorities: impl IntoIterator<Item = u32>) -> u32 {
-     priorities
-         .into_iter()
-@@ -275,10 +275,10 @@ fn build_rules(opt: &TunOptions, name: &str, table: u32, r: RuleRange) -> Vec<Ru
-     cur.finish(r)
- }
- 
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- pub use netlink::NetlinkBackend;
- 
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- mod netlink {
-     use std::io;
-     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-@@ -1096,7 +1096,7 @@ mod tests {
-         assert_eq!(rules.iter().filter_map(fixed).max(), Some(510));
-     }
- 
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-     #[test]
-     fn rule_selectors_carry_the_selectors_without_the_priority() {
-         use rtnetlink::packet_route::rule::RuleAttribute;
-diff --git a/crates/tun/src/route/mod.rs b/crates/tun/src/route/mod.rs
-index 5d06515..884749e 100644
---- a/crates/tun/src/route/mod.rs
-+++ b/crates/tun/src/route/mod.rs
-@@ -37,7 +37,7 @@ pub use linux::plan_linux;
- pub use ranges::{excluded_uids, subtract};
- pub use strict::{Cond, FilterSpec, Layer, StrictRoute, Verdict};
- 
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- pub use linux::NetlinkBackend;
- 
- #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-@@ -238,7 +238,7 @@ pub enum Os {
- 
- impl Os {
-     pub fn current() -> Os {
--        if cfg!(target_os = "linux") {
-+        if cfg!(all(target_os = "linux", not(target_env = "ohos"))) {
-             Os::Linux
-         } else if cfg!(target_os = "macos") {
-             Os::MacOs
-diff --git a/crates/tun/src/runner.rs b/crates/tun/src/runner.rs
-index dc2f3c6..84bb712 100644
---- a/crates/tun/src/runner.rs
-+++ b/crates/tun/src/runner.rs
-@@ -81,10 +81,10 @@ impl RouteBackend for BoxedBackend {
-     }
- }
- 
--#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-+#[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
- struct NullBackend;
- 
--#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-+#[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
- #[async_trait]
- impl RouteBackend for NullBackend {
-     async fn apply(&mut self, _op: Op, _step: &Step) -> io::Result<()> {
-@@ -93,11 +93,11 @@ impl RouteBackend for NullBackend {
- }
- 
- #[cfg_attr(
--    not(target_os = "linux"),
-+    not(all(target_os = "linux", not(target_env = "ohos"))),
-     allow(unused_variables, reason = "only netlink drives a connection")
- )]
- fn platform_backend(tasks: &Tasks) -> io::Result<BoxedBackend> {
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-     {
-         Ok(Box::new(route::NetlinkBackend::connect(tasks)?))
-     }
-@@ -105,7 +105,7 @@ fn platform_backend(tasks: &Tasks) -> io::Result<BoxedBackend> {
-     {
-         Ok(Box::new(route::ManagerBackend::default()))
-     }
--    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-+    #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "windows")))]
-     {
-         Ok(Box::new(NullBackend))
-     }
-@@ -171,7 +171,7 @@ fn failed(step: StartStep, err: &io::Error) -> StartError {
- /// first go on through netlink once it exists.
- async fn create_device(options: &TunOptions) -> io::Result<TunDevice> {
-     let device = TunDevice::create(options)?;
--    #[cfg(target_os = "linux")]
-+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-     {
-         let index = device
-             .index()
-diff --git a/vendor/mio/src/sys/unix/selector/epoll.rs b/vendor/mio/src/sys/unix/selector/epoll.rs
-index 8475c6b..35f8d51 100644
---- a/vendor/mio/src/sys/unix/selector/epoll.rs
-+++ b/vendor/mio/src/sys/unix/selector/epoll.rs
-@@ -16,7 +16,7 @@ cfg_io_source! {
- // waited for the 30 ms that `epoll_wait`'s rounded-up milliseconds give. After ENOSYS (older kernel) or EPERM (a
- // seccomp filter) every wait falls back to `epoll_wait`. Android keeps `epoll_wait`: its app seccomp policy can
- // kill a process for a syscall bionic does not expose.
--#[cfg(target_os = "linux")]
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- mod pwait2 {
-     use std::io;
-     use std::os::fd::{AsRawFd, OwnedFd};
-@@ -106,7 +106,7 @@ impl Selector {
-     }
- 
-     pub fn select(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
--        #[cfg(target_os = "linux")]
-+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-         if let Some(result) = timeout.and_then(|timeout| pwait2::select(&self.ep, events, timeout)) {
-             return result;
-         }
-diff --git a/xtask/src/dist.rs b/xtask/src/dist.rs
-index 066e22d..f36c164 100644
---- a/xtask/src/dist.rs
-+++ b/xtask/src/dist.rs
-@@ -87,7 +87,7 @@ fn parse(args: Vec<String>) -> Result<Options, String> {
- }
- 
- fn android(target: &str) -> bool {
--    target.contains("-android")
-+    target.contains("-android") || target.contains("-ohos")
- }
- 
- fn build(options: &Options) -> Result<Built, String> {
-
+         "windows" if target.arch == "arm64" => ("aarch64-w64-mingw32-clang".into(), Vec::new()),
+         "windows" => ("gcc".into(), Vec::new()),
++        "openharmony" => match named {
++            Some(program) => {
++                link_flags = Some("-Wl,-soname,libconcord_tsnet.so".to_string());
++                (program.to_os_string(), Vec::new())
++            }
++            None => return Err("it names no C compiler for cgo".into()),
++        },
+         _ => match named {
+             Some(program) => (program.to_os_string(), Vec::new()),
+             None if native => ("cc".into(), Vec::new()),
 diff --git a/crates/tsnet/src/lib.rs b/crates/tsnet/src/lib.rs
-index f4a8b386..3abad7f6 100644
+index 9536b5c..2583821 100644
 --- a/crates/tsnet/src/lib.rs
 +++ b/crates/tsnet/src/lib.rs
-@@ -132,4 +132,8 @@ fn candidates(elevated: bool) -> Vec<PathBuf> {
+@@ -141,6 +141,10 @@ fn candidates(elevated: bool) -> Vec<PathBuf> {
+     if let Some(path) = std::env::var_os("CONCORD_TSNET_LIB").filter(|_| !elevated) {
          out.push(PathBuf::from(path));
      }
 +    #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -446,9 +142,11 @@ index f4a8b386..3abad7f6 100644
 +    }
      if let Some(dir) = std::env::current_exe()
          .ok()
-@@ -148,4 +152,19 @@ fn candidates(elevated: bool) -> Vec<PathBuf> {
+         .and_then(|exe| exe.parent().map(PathBuf::from))
+@@ -157,6 +161,22 @@ fn candidates(elevated: bool) -> Vec<PathBuf> {
+     out
  }
--
+ 
 +#[cfg(any(target_os = "linux", target_os = "android"))]
 +fn concord_library_dir() -> Option<PathBuf> {
 +    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
@@ -467,179 +165,24 @@ index f4a8b386..3abad7f6 100644
 +
  /// Process-wide, even when several nodes share this runtime.
  pub fn runtime_bytes() -> Option<u64> {
-@@ -787,3 +806,16 @@ mod tests {
+     let read = Library::loaded()?.ok()?.runtime_bytes?;
+diff --git a/crates/tsnet/tests/build_plan.rs b/crates/tsnet/tests/build_plan.rs
+index 64f8a3b..e3bd0f3 100644
+--- a/crates/tsnet/tests/build_plan.rs
++++ b/crates/tsnet/tests/build_plan.rs
+@@ -40,7 +40,14 @@ fn each_platform_concord_ships_has_a_go_target() {
      }
--
-+    #[cfg(any(target_os = "linux", target_os = "android"))]
-+    #[test]
-+    fn finds_the_tailscale_library_beside_the_mapped_core() {
-+        let maps = concat!(
-+            "1000-2000 r--p 00000000 00:00 0 /system/bin/appspawn\n",
-+            "3000-4000 r--p 00000000 00:00 0 ",
-+            "/data/storage/el1/bundle/libs/arm64-v8a/libconcord.so\n",
-+        );
-+        assert_eq!(
-+            mapped_concord_library_dir(maps),
-+            Some(PathBuf::from("/data/storage/el1/bundle/libs/arm64-v8a")),
-+        );
-+    }
-+
-     struct Loaded(Arc<AtomicBool>);
-diff --git a/crates/tsnet/src/stage.rs b/crates/tsnet/src/stage.rs
-index 4751e79..f33db0a 100644
---- a/crates/tsnet/src/stage.rs
-+++ b/crates/tsnet/src/stage.rs
-@@ -2,8 +2,10 @@
- //! the Core it starts with privileges: a library swapped in beside the Core must not run in it.
- //! The bytes are checked, then loaded from where nobody else can change them: an anonymous
--//! memfd on Linux, elsewhere a directory made new for this process that only it may write.
-+//! memfd on desktop Linux, the installed bundle on OHOS, or a private directory elsewhere.
-
- use std::fs;
--use std::io::{self, Write as _};
-+use std::io;
-+#[cfg(any(not(target_env = "ohos"), test))]
-+use std::io::Write as _;
- use std::path::Path;
-
-@@ -33,4 +35,11 @@ pub(crate) enum Opened {
-
- pub(crate) fn open(path: &Path, elevated: bool) -> Result<Opened, LoadError> {
-+    #[cfg(target_env = "ohos")]
-+    if !bundle_library(path) {
-+        return Ok(Opened::Missing(format!(
-+            "{}: not an OHOS bundle library",
-+            path.display()
-+        )));
-+    }
-     let Some(pinned) = PINNED else {
-         // SAFETY: the library is Concord's own Go build; loading runs the Go runtime's
-@@ -46,7 +55,11 @@ pub(crate) fn open(path: &Path, elevated: bool) -> Result<Opened, LoadError> {
-     };
-     check(path, &bytes, pinned, elevated)?;
--    load(&bytes)
--        .map(Opened::Loaded)
--        .map_err(|err| LoadError::Stage(err.to_string()))
-+    #[cfg(target_env = "ohos")]
-+    // SAFETY: OHOS protects the installed bundle from app writes and rejects /proc/self/fd.
-+    let library = unsafe { libloading::Library::new(path) }
-+        .map_err(|err| LoadError::Stage(format!("{}: {err}", path.display())));
-+    #[cfg(not(target_env = "ohos"))]
-+    let library = load(&bytes).map_err(|err| LoadError::Stage(err.to_string()));
-+    library.map(Opened::Loaded)
- }
-
-@@ -86,5 +99,19 @@ fn check(path: &Path, bytes: &[u8], pinned: &'static str, elevated: bool) -> Res
- }
-
--#[cfg(target_os = "linux")]
-+#[cfg(any(target_env = "ohos", test))]
-+fn bundle_library(path: &Path) -> bool {
-+    use std::path::Component::Normal;
-+
-+    let Ok(relative) = path.strip_prefix("/data/storage/el1/bundle/libs") else {
-+        return false;
-+    };
-+    let mut parts = relative.components();
-+    matches!(
-+        (parts.next(), parts.next(), parts.next()),
-+        (Some(Normal(_)), Some(Normal(file)), None) if file == crate::LIBRARY_NAME
-+    )
-+}
-+
-+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
- fn load(bytes: &[u8]) -> io::Result<libloading::Library> {
-     use std::os::fd::{AsRawFd, FromRawFd};
-@@ -285,4 +312,19 @@ mod tests {
-     use super::*;
-
-+    #[test]
-+    fn ohos_only_loads_the_installed_runtime() {
-+        let libs = Path::new("/data/storage/el1/bundle/libs");
-+        for dir in ["arm64", "arm64-v8a"] {
-+            assert!(bundle_library(&libs.join(dir).join(crate::LIBRARY_NAME)));
-+        }
-+        assert!(!bundle_library(&libs.join("../").join(crate::LIBRARY_NAME)));
-+        assert!(!bundle_library(&libs.join("arm64/libother.so")));
-+        assert!(!bundle_library(Path::new("/proc/self/fd/42")));
-+        assert!(!bundle_library(
-+            &Path::new("/tmp").join(crate::LIBRARY_NAME)
-+        ));
-+        assert!(!bundle_library(Path::new(crate::LIBRARY_NAME)));
-+    }
-+
-     #[test]
-     fn what_the_build_script_leaves_empty_is_no_pin() {
-diff --git a/crates/tsnet/build.rs b/crates/tsnet/build.rs
-index 0a7c226..3cfba7f 100644
---- a/crates/tsnet/build.rs
-+++ b/crates/tsnet/build.rs
-@@ -19,6 +19,7 @@ struct Cargo {
-     target: String,
-     host: String,
-     os: String,
-+    env: String,
-     arch: String,
-     out: PathBuf,
-     sources: PathBuf,
-@@ -34,6 +35,7 @@ fn main() {
-         target: var("TARGET"),
-         host: var("HOST"),
-         os: var("CARGO_CFG_TARGET_OS"),
-+        env: var("CARGO_CFG_TARGET_ENV"),
-         arch: var("CARGO_CFG_TARGET_ARCH"),
-         out: PathBuf::from(var("OUT_DIR")),
-         sources: PathBuf::from(var("CARGO_MANIFEST_DIR")).join("go"),
-@@ -107,7 +109,7 @@ fn build(cargo: &Cargo, required: bool) -> Result<Built, Refusal> {
-     remove(fs::remove_dir_all(&work))?;
-     fs::create_dir_all(&work)?;
- 
--    let target = build_plan::go_target(&cargo.os, &cargo.arch)
-+    let target = build_plan::go_target_for(&cargo.os, &cargo.env, &cargo.arch)
-         .ok_or_else(|| Refusal(format!("it is not built for {}", cargo.target)))?;
-     let go_name = env::var_os("GO").unwrap_or_else(|| "go".into());
-     let go = build_plan::find(Path::new(&go_name), env::var_os("PATH").as_deref())
-diff --git a/crates/tsnet/build_plan.rs b/crates/tsnet/build_plan.rs
-index 205371e..ea8522c 100644
---- a/crates/tsnet/build_plan.rs
-+++ b/crates/tsnet/build_plan.rs
-@@ -139,6 +139,25 @@ pub fn go_target(os: &str, arch: &str) -> Option<GoTarget> {
-     Some(GoTarget { os, arch, arm })
+     assert_eq!(build_plan::go_target("ios", "", "aarch64"), None);
+     assert_eq!(build_plan::go_target("linux", "", "arm"), None);
+-    assert_eq!(build_plan::go_target("linux", "ohos", "aarch64"), None);
++    assert_eq!(
++        build_plan::go_target("linux", "ohos", "aarch64"),
++        Some(GoTarget {
++            os: "openharmony",
++            arch: "arm64",
++            arm: None,
++        })
++    );
  }
  
-+pub fn go_target_for(os: &str, env: &str, arch: &str) -> Option<GoTarget> {
-+    if os == "linux" && env == "ohos" {
-+        return match arch {
-+            "aarch64" => Some(GoTarget {
-+                os: "openharmony",
-+                arch: "arm64",
-+                arm: None,
-+            }),
-+            "x86_64" => Some(GoTarget {
-+                os: "openharmony",
-+                arch: "amd64",
-+                arm: None,
-+            }),
-+            _ => None,
-+        };
-+    }
-+    go_target(os, arch)
-+}
-+
- /// `command` and `link_flags` are what cgo reads, in Go's own quoting.
- #[derive(Debug, PartialEq, Eq)]
- pub struct Compiler {
-@@ -175,6 +194,13 @@ pub fn c_compiler(
-         }
-         "windows" if target.arch == "arm64" => ("aarch64-w64-mingw32-clang".into(), Vec::new()),
-         "windows" => ("gcc".into(), Vec::new()),
-+        "openharmony" => match named {
-+            Some(program) => {
-+                link_flags = Some("-Wl,-soname,libconcord_tsnet.so".to_string());
-+                (program.to_os_string(), Vec::new())
-+            }
-+            None => return Err("it names no C compiler for cgo".into()),
-+        },
-         _ => match named {
-             Some(program) => (program.to_os_string(), Vec::new()),
-             None if native => ("cc".into(), Vec::new()),
+ /// Programs a build looks for, each a file made to be run, in a directory on a `PATH`.

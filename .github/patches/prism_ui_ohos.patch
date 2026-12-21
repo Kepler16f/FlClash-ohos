@@ -1,34 +1,35 @@
 diff --git a/lib/form_sheet.dart b/lib/form_sheet.dart
-index 39a581a..60ba4f8 100644
+index d182e51..864d19b 100644
 --- a/lib/form_sheet.dart
 +++ b/lib/form_sheet.dart
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  import 'dart:async';
+ import 'dart:math' as math;
  
 +import 'package:flutter/foundation.dart';
+ import 'package:flutter/rendering.dart';
+ import 'package:flutter/scheduler.dart';
  import 'package:flutter/widgets.dart';
- import 'package:prism_ui/dialog.dart';
- import 'package:prism_ui/inherited.dart';
-@@ -109,7 +110,13 @@ class _FormSheet extends StatelessWidget {
-                   color:
-                       backgroundColor ??
-                       SurfaceLevel.page.colorOf(theme.colorScheme),
--                  shape: formSheetShape,
-+                  shape: defaultTargetPlatform == TargetPlatform.ohos
-+                      ? const RoundedRectangleBorder(
-+                          borderRadius: BorderRadius.all(
-+                            Radius.circular(AppCorner.alert),
-+                          ),
-+                        )
-+                      : formSheetShape,
-                   clipBehavior: Clip.antiAlias,
-                   // Read below the SafeArea, which took the system insets.
-                   child: Builder(
+@@ -119,7 +120,13 @@ class _FormSheetState extends State<_FormSheet> {
+               color:
+                   widget.backgroundColor ??
+                   SurfaceLevel.page.colorOf(theme.colorScheme),
+-              shape: formSheetShape,
++              shape: defaultTargetPlatform == TargetPlatform.ohos
++                  ? const RoundedRectangleBorder(
++                      borderRadius: BorderRadius.all(
++                        Radius.circular(AppCorner.alert),
++                      ),
++                    )
++                  : formSheetShape,
+               clipBehavior: Clip.antiAlias,
+               // Read below the SafeArea, which took the system insets.
+               child: Builder(
 diff --git a/lib/page_transition.dart b/lib/page_transition.dart
-index cda43ca..702751d 100644
+index 059f8c9..9828049 100644
 --- a/lib/page_transition.dart
 +++ b/lib/page_transition.dart
-@@ -755,7 +755,7 @@ class _RenderCardTransition extends RenderProxyBox {
+@@ -779,7 +779,7 @@ class _RenderCardTransition extends RenderProxyBox {
    }
  
    final _visibleClipLayer = LayerHandle<ClipRectLayer>();
@@ -37,7 +38,7 @@ index cda43ca..702751d 100644
    final _transformLayer = LayerHandle<TransformLayer>();
  
    bool get _moving =>
-@@ -996,6 +996,17 @@ class _RenderCardTransition extends RenderProxyBox {
+@@ -1020,6 +1020,17 @@ class _RenderCardTransition extends RenderProxyBox {
            insideInterior) {
          _clipLayer.layer = null;
          paintCard(context, offset);
@@ -55,7 +56,7 @@ index cda43ca..702751d 100644
        } else {
          _clipLayer.layer = context.pushClipRSuperellipse(
            needsCompositing,
-@@ -1003,7 +1014,9 @@ class _RenderCardTransition extends RenderProxyBox {
+@@ -1027,7 +1038,9 @@ class _RenderCardTransition extends RenderProxyBox {
            card,
            _radius.toRSuperellipse(card),
            paintCard,
@@ -67,7 +68,7 @@ index cda43ca..702751d 100644
        }
        if (covered > 0) {
 diff --git a/lib/paged_sheet.dart b/lib/paged_sheet.dart
-index 99ee738..e932955 100644
+index 8dcfb99..9ef4866 100644
 --- a/lib/paged_sheet.dart
 +++ b/lib/paged_sheet.dart
 @@ -1,5 +1,6 @@
@@ -77,7 +78,7 @@ index 99ee738..e932955 100644
  import 'package:flutter/widgets.dart';
  import 'package:prism_ui/form_sheet.dart';
  import 'package:prism_ui/deferred_push.dart';
-@@ -115,9 +116,13 @@ class PagedSheet extends StatelessWidget {
+@@ -111,9 +112,13 @@ class PagedSheet extends StatelessWidget {
      return Surface(
        color: _sheetColorOf(context),
        shape: type == SheetType.bottomSheet
@@ -95,10 +96,10 @@ index 99ee738..e932955 100644
        clipBehavior: Clip.antiAlias,
        child: type == SheetType.bottomSheet
 diff --git a/lib/scaffold.dart b/lib/scaffold.dart
-index b49c952..d664639 100644
+index b5e9eea..9a12574 100644
 --- a/lib/scaffold.dart
 +++ b/lib/scaffold.dart
-@@ -201,12 +201,13 @@ class PrismScaffold extends StatelessWidget {
+@@ -207,12 +207,13 @@ class PrismScaffold extends StatelessWidget {
        mainAxisSize: MainAxisSize.min,
        children: [Flexible(child: footed)],
      );
@@ -119,7 +120,7 @@ index b49c952..d664639 100644
  }
  
 diff --git a/lib/scroll_behavior.dart b/lib/scroll_behavior.dart
-index f676fc4..8a00e76 100644
+index ab6a9b1..ec51c48 100644
 --- a/lib/scroll_behavior.dart
 +++ b/lib/scroll_behavior.dart
 @@ -8,6 +8,7 @@ import 'package:prism_ui/theme_data.dart';
@@ -130,7 +131,7 @@ index f676fc4..8a00e76 100644
    TargetPlatform.iOS ||
    TargetPlatform.fuchsia => true,
    TargetPlatform.linux ||
-@@ -61,7 +62,7 @@ class BaseScrollBehavior extends ScrollBehavior {
+@@ -57,7 +58,7 @@ class BaseScrollBehavior extends ScrollBehavior {
      ScrollableDetails details,
    ) {
      return switch (getPlatform(context)) {
@@ -140,10 +141,10 @@ index f676fc4..8a00e76 100644
          clipBehavior: details.decorationClipBehavior ?? Clip.hardEdge,
          child: child,
 diff --git a/lib/side_sheet.dart b/lib/side_sheet.dart
-index a9bd271..f51b881 100644
+index c683eae..1bf621f 100644
 --- a/lib/side_sheet.dart
 +++ b/lib/side_sheet.dart
-@@ -253,6 +253,7 @@ class _ModalSideSheetState<T> extends State<_ModalSideSheet<T>> {
+@@ -255,6 +255,7 @@ class _ModalSideSheetState<T> extends State<_ModalSideSheet<T>> {
        case TargetPlatform.macOS:
          return '';
        case TargetPlatform.android:
@@ -152,9 +153,10 @@ index a9bd271..f51b881 100644
        case TargetPlatform.linux:
        case TargetPlatform.windows:
 diff --git a/lib/snap_sheet.dart b/lib/snap_sheet.dart
+index 05aee16..f463043 100644
 --- a/lib/snap_sheet.dart
 +++ b/lib/snap_sheet.dart
-@@ -1267,6 +1267,9 @@ class _RenderSheetViewport extends RenderBox
+@@ -1494,6 +1494,9 @@ class _RenderSheetViewport extends RenderBox
          card,
          floatingSheetRadius(_display, float).toRSuperellipse(card),
          (context, offset) => context.paintChild(child, offset),
@@ -185,10 +187,10 @@ index 4e53895..67238f0 100644
        TargetPlatform.fuchsia => _touchTextSelectionControls,
        TargetPlatform.macOS ||
 diff --git a/lib/theme_data.dart b/lib/theme_data.dart
-index c277bff..ceb57a3 100644
+index f5c0321..d69c8cc 100644
 --- a/lib/theme_data.dart
 +++ b/lib/theme_data.dart
-@@ -96,6 +96,7 @@ ColorScheme _defaultScheme(Brightness brightness) =>
+@@ -53,6 +53,7 @@ ColorScheme _defaultScheme(Brightness brightness) =>
    bool display = false,
  }) => switch (platform) {
    TargetPlatform.android ||
