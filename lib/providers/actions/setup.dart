@@ -139,7 +139,7 @@ class SetupAction extends _$SetupAction
             await setListening(false);
             throw CoreMethodException(
               code: 'service_refused',
-              message: ServiceStartFailure.service.label,
+              message: ServiceFailure.service.label,
             );
           }
           unawaited(app?.setBackgroundRunning(true));
