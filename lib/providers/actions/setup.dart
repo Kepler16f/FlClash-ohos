@@ -67,10 +67,8 @@ class SetupAction extends _$SetupAction
     _pendingForceApply = false;
   }
 
-  late final AndroidRun? _android = switch (ref.read(isDeveloperBuildProvider) ||
-          isOhos
-      ? null
-      : _core.androidService) {
+  late final AndroidRun? _android = switch (
+      ref.read(isDeveloperBuildProvider) || isOhos ? null : _core.androidService) {
     final service? => AndroidRun(
       _runs,
       ref,
@@ -130,9 +128,7 @@ class SetupAction extends _$SetupAction
         if (listen) {
           await ref.read(vpnOptionsProvider.future);
           if (!wanted()) return;
-          final refused = await service.syncState(
-            ref.read(sharedStateProvider),
-          );
+          final refused = await service.syncState(ref.read(sharedStateProvider));
           if (refused.isNotEmpty) throw StateError(refused);
           await setListening(true);
           if (!await service.ohosStart()) {

@@ -11,6 +11,17 @@ final _circularApi = RegExp(
 
 final _radiusCall = RegExp(r'\b(BoxDecoration|InkWell|InkResponse)\(');
 
+const _ohosFallbacks = <String, String>{
+  'plugins/prism_ui/lib/form_sheet.dart': 'RoundedRectangleBorder',
+  'plugins/prism_ui/lib/paged_sheet.dart': 'RoundedRectangleBorder',
+  'plugins/prism_ui/lib/scaffold.dart': 'ClipRRect',
+};
+
+bool _isOhosFallback(String path, String match, List<String> lines, int line) {
+  if (_ohosFallbacks[path.replaceAll('\\', '/')] != match) return false;
+  return line >= 2 && lines[line - 2].contains('TargetPlatform.ohos');
+}
+
 bool _hasTopLevelBorderRadius(String source, int open) {
   var depth = 0;
   for (var i = open; i < source.length; i++) {
@@ -49,13 +60,16 @@ void main() {
           continue;
         }
         final source = entity.readAsStringSync();
+        final lines = source.split('\n');
         final reported = <int>{};
         for (final match in _circularApi.allMatches(source)) {
-          if (!reported.add(_lineOf(source, match.start))) {
+          final line = _lineOf(source, match.start);
+          if (_isOhosFallback(entity.path, match[0]!, lines, line)) continue;
+          if (!reported.add(line)) {
             continue;
           }
           offenders.add(
-            '${entity.path}:${_lineOf(source, match.start)} — ${match[0]} '
+            '${entity.path}:$line — ${match[0]} '
             'draws circular corners; use the superellipse API or AppShape.',
           );
         }

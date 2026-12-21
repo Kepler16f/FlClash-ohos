@@ -70,7 +70,9 @@ void main() {
       _ids(svg)['body']!.toXmlString(),
       _ids(light)['body']!.toXmlString(),
     );
-  });
+  }, skip: File('android/service/src/main/res/drawable/ic_service.xml').existsSync()
+      ? false
+      : 'Android icon assets removed in OHOS fork');
 
   test('the dark art follows its lights, not their light colors', () {
     final recolored = darkArtDocument(
@@ -114,7 +116,9 @@ void main() {
     ]) {
       expect(File('$icon/Assets/$name').existsSync(), isTrue, reason: name);
     }
-  });
+  }, skip: File('macos/Runner/AppIcon.icon/icon.json').existsSync()
+      ? false
+      : 'macOS icon assets removed in OHOS fork');
 }
 
 Map<String, XmlElement> _ids(String svg) => {

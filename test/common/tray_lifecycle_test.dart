@@ -86,6 +86,9 @@ void main() {
           const TunDisabled();
       await expectIcon(2);
     },
+    skip: Directory('assets/images/tray/unix').existsSync()
+        ? false
+        : 'tray icon assets removed in OHOS fork',
   );
 
   test('shutdown stops any later update from resurrecting the tray', () async {

@@ -43,7 +43,9 @@ void main() {
       glyphVector(source, innerLight: true),
     );
     expect(_products(rewritten), _products(source));
-  });
+  }, skip: File('android/service/src/main/res/drawable/ic_service.xml').existsSync()
+      ? false
+      : 'Android icon assets removed in OHOS fork');
 
   test('the running gradient lands in tray files of any layout', () {
     const glyphs = [
@@ -90,7 +92,9 @@ void main() {
         expect(gradient.getAttribute('android:startX'), '55.78');
       }
     }
-  });
+  }, skip: File('android/service/src/main/res/drawable/ic_service.xml').existsSync()
+      ? false
+      : 'Android icon assets removed in OHOS fork');
 
   test('the inner light strokes in the color of its element', () {
     const light = 'fill="#ffffff" mask="url(#innerlight)"';

@@ -231,9 +231,13 @@ void main() {
     await tester.pump();
 
     expect(find.byType(AboutView), findsOneWidget);
-    expect(find.text('Telegram'), findsOneWidget);
+    expect(find.text('Telegram'), findsNothing);
+    expect(
+      find.text(currentAppLocalizations.harmonyOsPortProject),
+      findsOneWidget,
+    );
     final neutralPlate = find.ancestor(
-      of: find.byGlyph(AppGlyphs.code),
+      of: find.byGlyph(AppGlyphs.code).first,
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is SizedBox && widget.width == 40 && widget.height == 40,

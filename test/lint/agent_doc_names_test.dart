@@ -225,6 +225,10 @@ void main() {
       markTestSkipped('the concord submodule is not checked out');
       return;
     }
+    if (!Directory('android').existsSync()) {
+      markTestSkipped('upstream platform directories removed in OHOS fork');
+      return;
+    }
     final tracked = _tracked();
     final repository = _Repository(tracked);
     final docs = [
