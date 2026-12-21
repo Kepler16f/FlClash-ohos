@@ -1,4 +1,4 @@
-#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
+#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", windows, test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 mod facts;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
