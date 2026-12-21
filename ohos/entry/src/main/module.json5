@@ -29,7 +29,7 @@
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "backgroundModes": [
-          "taskKeeping"
+          "dataTransfer"
         ],
         "skills": [
           {
@@ -71,7 +71,7 @@
         "startWindowBackground": "$color:start_window_background",
         "exported": false,
         "backgroundModes": [
-          "taskKeeping"
+          "dataTransfer"
         ]
       }
     ],

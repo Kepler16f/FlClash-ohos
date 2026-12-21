@@ -62,10 +62,13 @@ export default class NotificationManager {
       actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
     }
     return wantAgent.getWantAgent(wantAgentInfo).then((wantAgentObj: WantAgent) => {
+      backgroundTaskManager.off('continuousTaskCancel')
       backgroundTaskManager.on('continuousTaskCancel', (cancelInfo: backgroundTaskManager.ContinuousTaskCancelInfo) => {
         if (this.unlock) setTimeout(() => this.startContinuousTask(), 1000)
       })
-      return backgroundTaskManager.startBackgroundRunning(this.context, backgroundTaskManager.BackgroundMode.TASK_KEEPING, wantAgentObj)
+      return backgroundTaskManager.startBackgroundRunning(this.context, backgroundTaskManager.BackgroundMode.DATA_TRANSFER, wantAgentObj).catch((err: Error) => {
+        console.error(`startBackgroundRunning(DATA_TRANSFER) failed: ${err.message ?? err}`)
+      })
     })
   }
 
