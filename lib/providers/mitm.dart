@@ -102,7 +102,11 @@ class MitmTrustState extends _$MitmTrustState {
           false => MitmTrust.untrusted,
           null => MitmTrust.notInstalled,
         });
-      } catch (_) {
+      } catch (error) {
+        commonPrint.log(
+          'Checking the OHOS user CA failed: ${compactError(error)}',
+          logLevel: LogLevel.warning,
+        );
         if (ref.mounted) {
           _record(ca, const MitmTrustCheck(MitmTrust.untrusted));
         }

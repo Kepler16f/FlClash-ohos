@@ -6,7 +6,7 @@ import {
   MethodChannel,
   MethodResult,
 } from '@ohos/flutter_ohos'
-import { deviceInfo } from '@kit.BasicServicesKit'
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { bundleManager } from '@kit.AbilityKit'
 import { DrawableDescriptor } from '@kit.ArkUI'
 import { fileIo as fs } from '@kit.CoreFileKit'
@@ -203,16 +203,41 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
     if (!/^[0-9A-F]{64}$/.test(sha256)) {
       throw new Error('Invalid CA fingerprint')
     }
-    const list = await certificateManager.getAllUserTrustedCertificates()
-    const certificates: certificateManager.CertAbstract[] = list.certList ?? []
-    for (const entry of certificates) {
-      const details = await certificateManager.getUserTrustedCertificate(entry.uri)
-      const info = details.certInfo
-      if (!info) {
-        throw new Error('Missing certificate details')
+    let list: certificateManager.CMResult | undefined
+    try {
+      list = await certificateManager.getAllUserTrustedCertificates()
+    } catch (err) {
+      const error = err as BusinessError
+      if (error.code === 17500002) {
+        return null
+      }
+      const message = error.message ?? `${err}`
+      throw new Error(`${error.code}: ${message}`)
+    }
+    if (!list || !list.certList || list.certList.length === 0) {
+      return null
+    }
+    for (const entry of list.certList) {
+      if (!entry.uri) {
+        continue
+      }
+      let details: certificateManager.CMResult | undefined
+      try {
+        details = await certificateManager.getUserTrustedCertificate(entry.uri)
+      } catch (err) {
+        const error = err as BusinessError
+        if (error.code === 17500002) {
+          continue
+        }
+        const message = error.message ?? `${err}`
+        throw new Error(`${error.code}: ${message}`)
+      }
+      const info = details ? details.certInfo : undefined
+      if (!info || !info.fingerprintSha256) {
+        continue
       }
       if (info.fingerprintSha256.replace(/[:\s]/g, '').toUpperCase() === sha256) {
-        return info.state
+        return info.state ?? entry.state
       }
     }
     return null
