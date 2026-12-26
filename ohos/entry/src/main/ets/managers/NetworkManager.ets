@@ -1,16 +1,41 @@
 import { connection } from '@kit.NetworkKit'
 import { Network } from '../models/Network'
 
-const DNS_UPDATE_DELAY_MS: number = 200
+const DNS_UPDATE_DELAY_MS: number = 500
+const MAX_UPDATE_DELAY_MS: number = 1500
+const RETRY_MS: number[] = [1000, 3000, 10000]
+
+interface NetworkSnapshot {
+  netId: number | null
+  dns: string[]
+}
 
 export default class NetworkManager {
   private netConnection: connection.NetConnection | null = null
+  private registered: boolean = false
+  private registering: Promise<void> | undefined
   private networkMap: Map<number, Network> = new Map<number, Network>()
   private preDnsList: string[] = []
   private lastActiveNetId: number | null = null
   private updateTimer: number = -1
+  private firstEventAt: number = 0
   private onDnsUpdate: ((servers: string[], changed: boolean) => Promise<void>) | null = null
-  private pendingUpdate: Promise<void> | undefined
+  private pendingUpdate: Promise<void> = Promise.resolve()
+  private rpcInFlight: boolean = false
+  private generation: number = 0
+  private retries: number = 0
+  private retryScheduled: boolean = false
+  private retriesExhausted: boolean = false
+  private eventProbeUsed: boolean = false
+  private retryNetId: number | null = null
+  private retryDnsList: string[] = []
+  private retryChangeVersion: number = 0
+  private stateKnown: boolean = true
+  private observedNetId: number | null = null
+  private sawPhysicalNetwork: boolean = false
+  private acknowledgedPhysicalNetwork: boolean = false
+  private changeVersion: number = 0
+  private acknowledgedChangeVersion: number = 0
 
   private asSocketAddressText(address: connection.NetAddress, port: number): string {
     if (address.family === 2 || address.address.includes(':')) {
@@ -84,6 +109,7 @@ export default class NetworkManager {
       const ids = new Set(nets.map((net: connection.NetHandle) => net.netId))
       for (const id of Array.from(this.networkMap.keys())) {
         if (!ids.has(id) && id !== defaultNetId) {
+          if (this.observedNetId === id) this.observeNetwork(null)
           this.networkMap.delete(id)
         }
       }
@@ -99,26 +125,96 @@ export default class NetworkManager {
       clearTimeout(this.updateTimer)
       this.updateTimer = -1
     }
+    this.retryScheduled = false
   }
 
-  private scheduleUpdate(): void {
+  private scheduleUpdate(delay: number = DNS_UPDATE_DELAY_MS): void {
+    if (delay === DNS_UPDATE_DELAY_MS && (this.retryScheduled || this.rpcInFlight)) {
+      const current = this.currentNetwork()
+      if (this.sameRetryTarget(current.netId, current.dns, this.changeVersion)) return
+    }
+    const wasRetry = this.retryScheduled
     this.clearTimer()
-    this.updateTimer = setTimeout(() => {
+    const now = Date.now()
+    if (delay === DNS_UPDATE_DELAY_MS) {
+      if (wasRetry || this.firstEventAt === 0 || now < this.firstEventAt) this.firstEventAt = now
+    } else {
+      this.firstEventAt = 0
+    }
+    const wait = delay === DNS_UPDATE_DELAY_MS
+      ? Math.min(delay, Math.max(0, this.firstEventAt + MAX_UPDATE_DELAY_MS - now)) : delay
+    const generation = this.generation
+    const timer = setTimeout(() => {
+      if (generation !== this.generation || this.updateTimer !== timer) return
       this.updateTimer = -1
+      this.retryScheduled = false
+      this.firstEventAt = 0
       this.flushNetworkUpdate()
-    }, DNS_UPDATE_DELAY_MS)
+    }, wait)
+    this.updateTimer = timer
+    this.retryScheduled = delay !== DNS_UPDATE_DELAY_MS
+  }
+
+  private sameDns(first: string[], second: string[]): boolean {
+    return first.length === second.length && first.every((dns: string, i: number) => dns === second[i])
+  }
+
+  private sameRetryTarget(netId: number | null, dns: string[], changeVersion: number): boolean {
+    return this.retryNetId === netId && this.retryChangeVersion === changeVersion &&
+      this.sameDns(dns, this.retryDnsList)
+  }
+
+  private resetRetries(): void {
+    this.retries = 0
+    this.retriesExhausted = false
+    this.eventProbeUsed = false
+  }
+
+  private observeNetwork(netId: number | null): void {
+    if (this.observedNetId === netId) return
+    // Preserve physical loss while its notification is coalesced or an RPC is outstanding.
+    if (this.sawPhysicalNetwork) this.changeVersion++
+    this.observedNetId = netId
+    if (netId !== null) this.sawPhysicalNetwork = true
   }
 
   refresh(): Promise<void> {
+    if (this.registering && !this.registered) {
+      const active = this.netConnection
+      return this.registering.then((): Promise<void> => {
+        if (this.netConnection !== active || !this.registered) return Promise.resolve()
+        return this.refresh()
+      })
+    }
     this.seedExistingNetworks()
-    return this.flushNetworkUpdate()
+    return this.flushNetworkUpdate(true)
   }
 
-  private async flushNetworkUpdate(): Promise<void> {
-    const callback = this.onDnsUpdate
-    if (!callback) {
-      return
-    }
+  private flushNetworkUpdate(refresh: boolean = false): Promise<void> {
+    const generation = this.generation
+    this.pendingUpdate = this.pendingUpdate.then(async (): Promise<void> => {
+      if (generation === this.generation && this.registered) await this.deliver(generation, refresh)
+    }).catch((err: Error) => {
+      if (generation !== this.generation) return
+      this.stateKnown = false
+      console.error(`Concord network.update failed: ${err.message ?? err}`)
+      const current = this.currentNetwork()
+      if (!this.sameRetryTarget(current.netId, current.dns, this.changeVersion)) {
+        if (this.updateTimer === -1) this.scheduleUpdate()
+        return
+      }
+      if (this.retries >= RETRY_MS.length) {
+        this.retriesExhausted = true
+        this.clearTimer()
+        this.firstEventAt = 0
+      } else if (!this.retryScheduled) {
+        this.scheduleUpdate(RETRY_MS[this.retries++])
+      }
+    })
+    return this.pendingUpdate
+  }
+
+  private currentNetwork(): NetworkSnapshot {
     let bestNetId: number | null = null
     let bestNetwork: Network | null = null
     let bestRank: number = Number.MAX_SAFE_INTEGER
@@ -157,10 +253,6 @@ export default class NetworkManager {
       }
     }
 
-    const previousId = this.lastActiveNetId
-    const previousDns = this.preDnsList
-    const changed = previousId !== null && previousId !== bestNetId
-
     const rawDnses: connection.NetAddress[] = bestNetwork !== null ? bestNetwork.dnses : []
     const dnsList: string[] = Array.from(
       new Set(
@@ -169,29 +261,86 @@ export default class NetworkManager {
           .map((address: connection.NetAddress) => this.asSocketAddressText(address, 53))
       )
     )
-    if (!changed && dnsList.length === this.preDnsList.length &&
-      dnsList.every((dns: string, i: number) => dns === this.preDnsList[i])) {
-      await this.pendingUpdate
+    return { netId: bestNetId, dns: dnsList }
+  }
+
+  private async deliver(generation: number, refresh: boolean): Promise<void> {
+    const callback = this.onDnsUpdate
+    if (!callback) return
+
+    const current = this.currentNetwork()
+    const bestNetId = current.netId
+    const dnsList = current.dns
+    this.observeNetwork(bestNetId)
+    const changeVersion = this.changeVersion
+    const changed = bestNetId !== null && changeVersion !== this.acknowledgedChangeVersion
+
+    if (!this.sameRetryTarget(bestNetId, dnsList, changeVersion)) {
+      if (this.retryScheduled) this.clearTimer()
+      this.retryNetId = bestNetId
+      this.retryDnsList = dnsList
+      this.retryChangeVersion = changeVersion
+      this.resetRetries()
+    } else if (this.retryScheduled) {
       return
     }
+    if (this.stateKnown && !changed && this.lastActiveNetId === bestNetId &&
+      this.sameDns(dnsList, this.preDnsList)) {
+      this.resetRetries()
+      return
+    }
+    if (this.retriesExhausted) {
+      if (refresh) {
+        this.resetRetries()
+      } else {
+        // One external event can probe again; repeated identical events cannot restart the backoff.
+        if (this.eventProbeUsed) return
+        this.eventProbeUsed = true
+      }
+    }
+    this.rpcInFlight = true
+    try {
+      await callback(dnsList, changed)
+    } finally {
+      this.rpcInFlight = false
+    }
+    if (generation !== this.generation) return
+    this.stateKnown = true
+    this.resetRetries()
+    if (changed) this.acknowledgedChangeVersion = changeVersion
+    if (bestNetId !== null) this.acknowledgedPhysicalNetwork = true
     this.lastActiveNetId = bestNetId
     this.preDnsList = dnsList
-    this.pendingUpdate = callback(dnsList, changed).catch((err: Error) => {
-      if (this.preDnsList === dnsList) {
-        this.preDnsList = previousDns
-        this.lastActiveNetId = previousId
-      }
-      console.error(`Concord network.update failed: ${err.message ?? err}`)
-    })
-    await this.pendingUpdate
   }
 
   subscribe(callback: (servers: string[], changed: boolean) => Promise<void>): Promise<void> {
     if (this.netConnection !== null) {
-      this.onDnsUpdate = callback
+      if (this.onDnsUpdate !== callback) {
+        this.generation++
+        this.stateKnown = false
+        this.resetRetries()
+        this.clearTimer()
+        this.firstEventAt = 0
+        this.onDnsUpdate = callback
+      }
       return this.refresh()
     }
-    return new Promise<void>((resolve, reject) => {
+    const registering = new Promise<void>((resolve, reject) => {
+      // A previous subscription may have applied an RPC even though its result is stale.
+      this.stateKnown = this.generation === 0
+      this.generation++
+      this.clearTimer()
+      this.firstEventAt = 0
+      this.resetRetries()
+      this.retryNetId = null
+      this.retryDnsList = []
+      this.retryChangeVersion = 0
+      if (!this.acknowledgedPhysicalNetwork) {
+        this.observedNetId = null
+        this.sawPhysicalNetwork = false
+        this.changeVersion = 0
+        this.acknowledgedChangeVersion = 0
+      }
       this.onDnsUpdate = callback
       this.networkMap.clear()
       this.preDnsList = []
@@ -199,15 +348,16 @@ export default class NetworkManager {
 
       const netConnection = connection.createNetConnection()
       this.netConnection = netConnection
-
       netConnection.on('netAvailable', (netHandle: connection.NetHandle) => {
+        if (this.netConnection !== netConnection) return
         if (netHandle?.netId) {
           this.seedNetwork(netHandle)
-          this.flushNetworkUpdate()
+          this.scheduleUpdate()
         }
       })
 
       netConnection.on('netCapabilitiesChange', (netCapabilityInfo: connection.NetCapabilityInfo) => {
+        if (this.netConnection !== netConnection) return
         const netHandle = netCapabilityInfo?.netHandle
         const netId = netHandle?.netId
         const bearerTypes = netCapabilityInfo?.netCap?.bearerTypes
@@ -221,11 +371,15 @@ export default class NetworkManager {
           if (network.dnses.length === 0 && netHandle) {
             this.seedNetwork(netHandle)
           }
+          if (this.observedNetId === netId && this.bearerPriority(network.bearerTypes) < 0) {
+            this.observeNetwork(null)
+          }
           this.scheduleUpdate()
         }
       })
 
       netConnection.on('netConnectionPropertiesChange', (netConnectionPropertyInfo: connection.NetConnectionPropertyInfo) => {
+        if (this.netConnection !== netConnection) return
         const netHandle = netConnectionPropertyInfo?.netHandle
         const netId = netHandle?.netId
         const dnses = netConnectionPropertyInfo?.connectionProperties?.dnses
@@ -244,36 +398,68 @@ export default class NetworkManager {
       })
 
       netConnection.on('netLost', (netHandle: connection.NetHandle) => {
+        if (this.netConnection !== netConnection) return
         if (netHandle?.netId) {
+          if (this.observedNetId === netHandle.netId) this.observeNetwork(null)
           this.networkMap.delete(netHandle.netId)
           this.scheduleUpdate()
         }
       })
 
-      this.seedExistingNetworks()
-      this.flushNetworkUpdate()
-
-      netConnection.register((err: Error) => {
+      const registered = (err: Error): void => {
+        if (this.netConnection !== netConnection) {
+          if (!err) {
+            try {
+              netConnection.unregister(() => {})
+            } catch (_err) {
+            }
+          }
+          resolve()
+          return
+        }
         if (err) {
-          this.netConnection = null
+          this.clearSubscription()
           reject(err)
         } else {
+          this.registered = true
+          this.seedExistingNetworks()
           this.flushNetworkUpdate()
           resolve()
         }
-      })
+      }
+      try {
+        netConnection.register(registered)
+      } catch (err) {
+        this.clearSubscription()
+        reject(err)
+      }
+    })
+    this.registering = registering
+    return registering.catch((err: Error) => {
+      if (this.registering === registering) this.clearSubscription()
+      throw err
+    }).finally(() => {
+      if (this.registering === registering) this.registering = undefined
     })
   }
 
-  unsubscribe(): Promise<void> {
+  private clearSubscription(): void {
     this.clearTimer()
     this.onDnsUpdate = null
-    this.pendingUpdate = undefined
+    this.netConnection = null
+    this.registered = false
+    this.registering = undefined
+    this.firstEventAt = 0
+    this.generation++
+    this.stateKnown = false
     this.networkMap.clear()
     this.preDnsList = []
     this.lastActiveNetId = null
+  }
+
+  unsubscribe(): Promise<void> {
     const active = this.netConnection
-    this.netConnection = null
+    this.clearSubscription()
     if (!active) {
       return Promise.resolve()
     }
