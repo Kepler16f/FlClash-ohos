@@ -275,8 +275,6 @@ export class ConcordClient {
   async stopTun(): Promise<void> {
     try {
       await this.call('tun.stop')
-    } catch (err) {
-      console.log(`Call tun.stop failed <= ${err instanceof Error ? err.message : err}`)
     } finally {
       setPlatformHost(null)
     }

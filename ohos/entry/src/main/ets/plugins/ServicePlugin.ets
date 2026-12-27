@@ -17,6 +17,9 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | undefined
   private pending: ((runTime: number) => void) | undefined
   private runtimeRevision: number = 0
+  private pendingStart: boolean = false
+  private stopUnconfirmed: boolean = false
+  private dispatchQueue: Promise<void> = Promise.resolve()
 
   constructor(entryAbility: EntryAbility) {
     this.parent = entryAbility
@@ -177,14 +180,48 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
     result.success(null)
   }
 
+  private dispatchTransition(start: boolean, callback: ResultStub): Promise<void> {
+    const revision = this.runtimeRevision
+    const options = globalState.state?.vpnOptions ?? new VpnOptions()
+    const previous = globalState.runTime
+    // A stop must follow the final chunk of the start request, even on timeout.
+    const request = this.dispatchQueue.then(async (): Promise<void> => {
+      if (start) {
+        if (revision !== this.runtimeRevision) return
+        await this.parent.handleStartService(options, previous, callback)
+      } else {
+        await this.parent.handleStopService(callback)
+      }
+    })
+    this.dispatchQueue = request.catch(() => {})
+    return request
+  }
+
+  private cancelStart(): void {
+    const revision = this.runtimeRevision
+    const callback = new ResultStub('cancelStart', (runTime: number) => {
+      if (revision !== this.runtimeRevision || runTime !== 0) return
+      this.runtimeRevision++
+      this.stopUnconfirmed = false
+      globalState.runTime = 0
+      globalState.runState = RunState.stop
+    })
+    this.dispatchTransition(false, callback).catch((err: Error) => {
+      console.error(`Cancel VPN start failed: ${err.message ?? err}`)
+    })
+  }
+
   private transition(running: boolean, result: MethodResult): void {
     if (this.pending) {
-      result.success(false)
-      return
+      if (running || !this.pendingStart) {
+        result.success(false)
+        return
+      }
+      this.pending(-1)
     }
     this.runtimeRevision++
     const previous = globalState.runTime
-    if (running === (previous !== 0)) {
+    if (!this.stopUnconfirmed && running === (previous !== 0)) {
       result.success(true)
       return
     }
@@ -195,22 +232,25 @@ export default class ServicePlugin implements FlutterPlugin, MethodCallHandler {
       clearTimeout(timer)
       this.runtimeRevision++
       this.pending = undefined
-      globalState.runTime = runTime
-      globalState.runState = runTime === 0 ? RunState.stop : RunState.start
-      result.success(running === (runTime !== 0))
+      this.stopUnconfirmed = runTime < 0
+      globalState.runTime = runTime < 0 ? previous : runTime
+      globalState.runState = globalState.runTime === 0 ? RunState.stop : RunState.start
+      result.success(runTime >= 0 && running === (runTime !== 0))
     }
     this.pending = finish
+    this.pendingStart = running
     timer = setTimeout(() => {
-      finish(previous)
+      if (this.pending !== finish) return
+      finish(-1)
+      if (running) this.cancelStart()
       this.channel?.invokeMethod('disconnected', 'VpnExtAbility timed out')
     }, 15000)
     const callback = new ResultStub(running ? 'handleStart' : 'handleStop', finish)
-    const request = running
-      ? this.parent.handleStartService(globalState.state?.vpnOptions ?? new VpnOptions(), previous, callback)
-      : this.parent.handleStopService(callback)
-    request.catch((err: Error) => {
+    this.dispatchTransition(running, callback).catch((err: Error) => {
+      if (this.pending !== finish) return
       console.log(`VPN transition failed: ${err.message}`)
-      finish(previous)
+      finish(-1)
+      if (running) this.cancelStart()
     })
   }
 

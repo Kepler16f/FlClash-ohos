@@ -108,11 +108,19 @@ export default class VpnExtAbility extends VpnExtensionAbility {
   private service: ServiceStub | undefined
   private vpnConnection: vpnExtension.VpnConnection | undefined
   private tunRunning: boolean = false
+  private connectionCreated: boolean = false
+  private tunGeneration: number = 0
+  private tunOpChain: Promise<void> = Promise.resolve()
+  private destroyed: boolean = false
   private networkManager: NetworkManager | undefined
   private runTime: number = 0
   private sender: ChunkedSender = new ChunkedSender()
   private concord: ConcordClient = new ConcordClient()
   private frameSessions: Map<number, BridgedSession> = new Map<number, BridgedSession>()
+
+  private updateNetwork = (servers: string[], changed: boolean): Promise<void> => {
+    return this.concord.updateNetwork(servers, changed)
+  }
 
   onCreate(want: Want): void {
     try {
@@ -123,19 +131,25 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     this.concord.ensureStarted()
     this.vpnConnection = vpnExtension.createVpnConnection(this.context)
     this.networkManager = new NetworkManager()
-    this.networkManager.subscribe(
-      (servers: string[], changed: boolean): Promise<void> => this.concord.updateNetwork(servers, changed),
-    ).catch((err: Error) => {
+    this.networkManager.subscribe(this.updateNetwork).catch((err: Error) => {
       console.log(`NetworkManager subscribe failed <= ${err.message ?? err}`)
     })
   }
 
   onDestroy(): void {
+    if (this.destroyed) return
+    this.destroyed = true
+    this.tunGeneration++
     this.closeAllFrameSessions()
-    this.teardownTun().finally(() => {
-      this.concord.close()
-      this.networkManager?.unsubscribe().catch(() => {
-      })
+    this.networkManager?.unsubscribe().catch((err: Error) => {
+      console.warn(`Network unregister failed: ${err.message ?? err}`)
+    })
+    this.enqueueTunOp(async (): Promise<void> => {
+      try {
+        await this.teardownTun()
+      } finally {
+        this.concord.close()
+      }
     })
   }
 
@@ -262,7 +276,9 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     const reply = rpc.MessageSequence.create()
     options.setAsync(false)
     send.writeLong(runTime)
-    remote.sendMessageRequest(0, send, reply, options).finally(() => {
+    remote.sendMessageRequest(0, send, reply, options).catch((err: Error) => {
+      console.warn(`VPN result delivery failed: ${err.message ?? err}`)
+    }).finally(() => {
       send.reclaim()
       reply.reclaim()
     })
@@ -329,68 +345,99 @@ export default class VpnExtAbility extends VpnExtensionAbility {
     }
   }
 
-  private teardownTun(): Promise<void> {
-    if (!this.tunRunning) {
-      return Promise.resolve()
-    }
-    this.tunRunning = false
-    return this.concord.stopTun().catch(() => {
-    }).then((): Promise<void> => {
-      const conn = this.vpnConnection
-      if (!conn) {
-        return Promise.resolve()
-      }
-      return conn.destroy().catch(() => {
-      })
+  private enqueueTunOp(op: () => Promise<void>): void {
+    this.tunOpChain = this.tunOpChain.then(op).catch((err: Error) => {
+      console.error(`VPN operation failed: ${err.message ?? err}`)
     })
   }
 
-  handleStartService(vpnOptions: VpnOptions, runTime: number, remote: rpc.RemoteObject): void {
-    if (vpnOptions.enable) {
-      const mtu = this.resolveMtu(vpnOptions.mtu)
-      const vpnConfig = this.toVpnConfig(vpnOptions)
-
-      this.teardownTun().then(async (): Promise<number> => {
-        await this.networkManager?.refresh()
-        const conn = this.vpnConnection
-        if (!conn) {
-          return Promise.reject(new Error('VpnConnection is unavailable'))
-        }
-        return conn.create(vpnConfig)
-      }).then((fd: number) => this.concord.startTun(
-        fd,
-        (socketFd: number): Promise<boolean> => this.protect(socketFd),
-        {
-          mtu,
-          address: this.toTunAddresses(vpnOptions),
-          // Containers may ignore VpnConfig DNS. Concord matches this wildcard on both families at port 53.
-          dns: [NET_ANY],
-          congestionController: vpnOptions.congestionController ?? '',
-        },
-      )).then(() => {
-        this.tunRunning = true
-        this.runTime = runTime !== 0 ? runTime : Date.now()
-      }).catch((err: Error) => {
-        console.log(`Call startTun failed <= ${err.message ?? err}`)
-        this.vpnConnection?.destroy().catch(() => {
-        })
+  private async teardownTun(): Promise<void> {
+    try {
+      if (this.tunRunning) {
+        await this.concord.stopTun()
         this.tunRunning = false
-        this.runTime = 0
-      }).finally(() => {
-        this.sendResult(remote, this.runTime)
-      })
-    } else {
-      this.tunRunning = false
-      this.runTime = runTime !== 0 ? runTime : Date.now()
-      this.sendResult(remote, this.runTime)
+      }
+    } finally {
+      if (this.connectionCreated && this.vpnConnection) {
+        await this.vpnConnection.destroy()
+        this.connectionCreated = false
+      }
+    }
+    this.runTime = 0
+  }
+
+  private async startTun(options: VpnOptions, generation: number): Promise<void> {
+    const conn = this.vpnConnection
+    const network = this.networkManager
+    if (!conn || !network) throw new Error('VPN connection unavailable')
+    await network.prepareForStart(this.updateNetwork)
+    if (generation !== this.tunGeneration) return
+    const fd = await conn.create(this.toVpnConfig(options))
+    this.connectionCreated = true
+    if (generation !== this.tunGeneration) return
+    // A lost RPC acknowledgement does not prove that Concord discarded the descriptor.
+    this.tunRunning = true
+    await this.concord.startTun(
+      fd,
+      (socketFd: number): Promise<boolean> => this.protect(socketFd),
+      {
+        mtu: this.resolveMtu(options.mtu),
+        address: this.toTunAddresses(options),
+        // Containers may ignore VpnConfig DNS. Concord matches this wildcard on both families at port 53.
+        dns: [NET_ANY],
+        congestionController: options.congestionController ?? '',
+      },
+    )
+  }
+
+  handleStartService(vpnOptions: VpnOptions, runTime: number, remote: rpc.RemoteObject): void {
+    if (this.destroyed) {
+      this.sendResult(remote, 0)
+      return
+    }
+    const generation = ++this.tunGeneration
+    this.enqueueTunOp(async (): Promise<void> => {
+      if (generation !== this.tunGeneration) {
+        this.sendResult(remote, 0)
+        return
+      }
+      let started = false
+      try {
+        await this.teardownTun()
+        if (generation !== this.tunGeneration) return
+        if (vpnOptions.enable) await this.startTun(vpnOptions, generation)
+        if (generation !== this.tunGeneration) return
+        this.runTime = runTime !== 0 ? runTime : Date.now()
+        started = true
+      } finally {
+        if (started) {
+          this.sendResult(remote, this.runTime)
+        } else {
+          await this.stopAndReply(remote)
+        }
+      }
+    })
+  }
+
+  private async stopAndReply(remote: rpc.RemoteObject): Promise<void> {
+    let stopped = false
+    try {
+      await this.teardownTun()
+      stopped = true
+    } finally {
+      // A negative result leaves the client free to retry unconfirmed cleanup.
+      this.sendResult(remote, stopped ? 0 : -1)
     }
   }
 
   handleStopService(remote: rpc.RemoteObject): void {
-    this.teardownTun().finally(() => {
-      this.runTime = 0
-      this.sendResult(remote, this.runTime)
-    })
+    if (this.destroyed) {
+      this.sendResult(remote, -1)
+      return
+    }
+    this.tunGeneration++
+    this.networkManager?.cancelPendingRegistration()
+    this.enqueueTunOp(() => this.stopAndReply(remote))
   }
 
   handleGetRunTime(reply: rpc.MessageSequence): void {
