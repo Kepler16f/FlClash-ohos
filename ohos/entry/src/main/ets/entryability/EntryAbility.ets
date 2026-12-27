@@ -2,6 +2,8 @@
 import { FlutterAbility, FlutterEngine, MethodResult } from '@ohos/flutter_ohos'
 import { GeneratedPluginRegistrant } from '../plugins/GeneratedPluginRegistrant'
 import { common, Want, bundleManager } from '@kit.AbilityKit'
+import { window } from '@kit.ArkUI'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import { antifraudPicker } from '@kit.DeviceSecurityKit'
 import { RPCType } from '../extensionAbility/VpnExtAbility'
 import { VpnOptions } from '../models/State'
@@ -20,6 +22,7 @@ import WifiSsidPlugin from '../plugins/WifiSsidPlugin'
 import LinkPlugin from '../plugins/LinkPlugin'
 import NavigationPlugin from '../plugins/NavigationPlugin'
 import NotificationManager from '../managers/NotificationManager'
+import StatusBarTray from '../managers/StatusBarTray'
 
 interface Connection {
   id: number
@@ -93,6 +96,8 @@ export class ResultStub extends rpc.RemoteObject {
 }
 
 export default class EntryAbility extends FlutterAbility {
+  minimizeOnExit: boolean = false
+  private tray: StatusBarTray | undefined
   private sender: ChunkedSender = new ChunkedSender()
   private notificationManager: NotificationManager | undefined
   private connecting: Promise<Connection> | undefined
@@ -148,8 +153,27 @@ export default class EntryAbility extends FlutterAbility {
     })
   }
 
+  onWindowStageCreate(stage: window.WindowStage): void {
+    super.onWindowStageCreate(stage)
+    if (deviceInfo.deviceType === '2in1') {
+      try {
+        this.tray = new StatusBarTray(this.context, stage.getMainWindowSync(), () => this.minimizeOnExit)
+        this.tray.attach()
+      } catch (err) {
+        console.warn(`Cannot get tray window: ${err}`)
+      }
+    }
+  }
+
+  onWindowStageDestroy(): void {
+    this.tray?.dispose()
+    this.tray = undefined
+    super.onWindowStageDestroy()
+  }
+
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     super.onNewWant(want, launchParam)
+    this.tray?.show()
     this.linkPlugin.pushLink(want.uri)
   }
 
@@ -257,6 +281,9 @@ export default class EntryAbility extends FlutterAbility {
   }
 
   handleMoveTaskToBack(result: MethodResult): Promise<void> {
+    if (this.tray) {
+      return this.tray.moveToBack().then((ok: boolean) => result.success(ok))
+    }
     return this.context.moveAbilityToBackground().finally(() => {
       result.success(true)
     })

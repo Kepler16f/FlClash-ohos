@@ -284,6 +284,10 @@ export default class AppPlugin implements FlutterPlugin, MethodCallHandler {
       case 'moveTaskToBack':
         this.parent.handleMoveTaskToBack(result)
         break
+      case 'setMinimizeOnExit':
+        this.parent.minimizeOnExit = call.args === true
+        result.success(null)
+        break
       case 'updateExcludeFromRecents':
         globalState.excludeFromRecent = (call.args as Map<string, boolean>).get('value') as boolean
         result.success(true)

@@ -100,6 +100,9 @@ class App extends AppIconSource {
     return methodChannel.invokeMethod<bool>('moveTaskToBack');
   }
 
+  Future<void> setMinimizeOnExit(bool value) =>
+      methodChannel.invokeMethod<void>('setMinimizeOnExit', value);
+
   Future<List<Package>> getPackages() async {
     final packagesString = await methodChannel.invokeMethod<String>(
       'getPackages',
