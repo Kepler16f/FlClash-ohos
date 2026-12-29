@@ -32,6 +32,8 @@ Get the latest unsigned `.hap` (`arm64-v8a`) and SHA-256 checksums (`SHA256SUMS`
 
 ## Usage
 
+**HarmonyOS PC system tray.** With **Tools → General → Startup and background → Minimize on exit** enabled, clicking × hides the window once the FlClash icon appears in the status bar. Click the icon to reopen FlClash. To quit, right-click the icon and choose **Exit**.
+
 **Import a profile from a link.** Opening a link in this form imports the subscription into FlClash. The `clashmeta://` and `flclash://` schemes work the same way.
 
 ```text

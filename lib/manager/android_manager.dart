@@ -23,6 +23,13 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
   @override
   void initState() {
     super.initState();
+    if (system.isOhos) {
+      ref.listenManual(
+        appSettingProvider.select((state) => state.minimizeOnExit),
+        (_, next) => unawaited(app?.setMinimizeOnExit(next)),
+        fireImmediately: true,
+      );
+    }
     ref.listenManual(appSettingProvider.select((state) => state.hidden), (
       prev,
       next,
