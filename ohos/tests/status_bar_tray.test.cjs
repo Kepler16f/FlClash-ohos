@@ -61,7 +61,7 @@ function fixture(deviceType = '2in1', sdkApiVersion = 23) {
     return new Promise(success => plugin.onMethodCall({ method, args }, { success }))
   }
   entry.onWindowStageCreate({ getMainWindowSync: () => mainWindow })
-  return { calls, entry, bar, events, request }
+  return { calls, entry, bar, events, request, mainWindow }
 }
 
 test('close follows the live preference only once the status icon can restore the window', async () => {
@@ -85,6 +85,7 @@ test('close follows the live preference only once the status icon can restore th
 
 test('Back hides to the tray and a new launch restores the window and forwards the link', async () => {
   const { entry, bar, request, calls } = fixture()
+  await drain()
   bar.complete()
   await drain()
   assert.equal(await request('moveTaskToBack'), true)
@@ -94,6 +95,7 @@ test('Back hides to the tray and a new launch restores the window and forwards t
 
 test('failed registration leaves close alone and Back minimizes the PC window', async () => {
   const { events, bar, calls, request } = fixture()
+  await drain()
   bar.complete(Error('unavailable'))
   await drain()
   assert.equal(events.size, 0)
@@ -103,6 +105,7 @@ test('failed registration leaves close alone and Back minimizes the PC window', 
 
 test('a failed hide does not cancel close', async () => {
   const { entry, events, bar, request } = fixture()
+  await drain()
   bar.complete()
   await drain()
   entry.context.hideAbility = async () => { throw Error('refused') }
@@ -112,6 +115,7 @@ test('a failed hide does not cancel close', async () => {
 
 test('late registration after window destruction removes the icon without installing listeners', async () => {
   const { events, entry, bar, calls } = fixture()
+  await drain()
   entry.onWindowStageDestroy()
   bar.complete()
   await drain()
@@ -134,3 +138,75 @@ for (const type of ['phone', 'tablet']) {
     assert.deepEqual(calls, ['background'])
   })
 }
+
+test('a recreated window waits for the old icon to be removed before registering', async () => {
+  const { entry, bar, mainWindow, events, calls, request } = fixture()
+  await drain()
+  const old = bar.complete
+  entry.onWindowStageDestroy()
+  entry.onWindowStageCreate({ getMainWindowSync: () => mainWindow })
+  await drain()
+  assert.deepEqual(calls, ['add'])
+  old()
+  await drain()
+  assert.deepEqual(calls, ['add', 'remove', 'add'])
+  bar.complete()
+  await drain()
+  await request('setMinimizeOnExit', true)
+  assert.equal(await events.get('windowWillClose')(), true)
+  events.get('statusBarIconClick')()
+  assert.deepEqual(calls, ['add', 'remove', 'add', 'hide', 'show'])
+})
+
+test('a failed click unsubscribe still attempts icon removal', async () => {
+  const { entry, bar, calls } = fixture()
+  await drain()
+  bar.complete()
+  await drain()
+  bar.off = () => { throw Error('already gone') }
+  entry.onWindowStageDestroy()
+  assert.deepEqual(calls, ['add', 'remove'])
+})
+
+test('PC without a window retries lookup on Back and never calls the mobile API', async () => {
+  const { entry, mainWindow, calls, request } = fixture()
+  entry.onWindowStageDestroy()
+  let available = false
+  entry.onWindowStageCreate({ getMainWindowSync() {
+    if (!available) throw Error('not ready')
+    return mainWindow
+  } })
+  assert.equal(await request('moveTaskToBack'), false)
+  available = true
+  assert.equal(await request('moveTaskToBack'), true)
+  entry.onWindowStageDestroy()
+  assert.equal(await request('moveTaskToBack'), false)
+  assert.deepEqual(calls, ['minimize'])
+})
+
+test('failed restore disables hiding until a subsequent launch restores the window', async () => {
+  const { entry, bar, events, calls, request } = fixture()
+  await drain()
+  bar.complete()
+  await drain()
+  await request('setMinimizeOnExit', true)
+  const close = events.get('windowWillClose')
+  const show = entry.context.showAbility
+  entry.context.showAbility = async () => { throw Error('refused') }
+  events.get('statusBarIconClick')()
+  await drain()
+  assert.equal(await close(), false)
+  assert.equal(await request('moveTaskToBack'), true)
+  entry.context.showAbility = show
+  entry.onNewWant({ uri: 'flclash://retry' })
+  await drain()
+  assert.equal(await close(), true)
+  assert.deepEqual(calls, ['add', 'minimize', 'show', 'flclash://retry', 'hide'])
+})
+
+test('phone reports a failed background request without touching the status bar', async () => {
+  const { entry, calls, request } = fixture('phone')
+  entry.context.moveAbilityToBackground = async () => { throw Error('rejected') }
+  assert.equal(await request('moveTaskToBack'), false)
+  assert.deepEqual(calls, [])
+})

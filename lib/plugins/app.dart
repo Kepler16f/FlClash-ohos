@@ -100,8 +100,16 @@ class App extends AppIconSource {
     return methodChannel.invokeMethod<bool>('moveTaskToBack');
   }
 
-  Future<void> setMinimizeOnExit(bool value) =>
-      methodChannel.invokeMethod<void>('setMinimizeOnExit', value);
+  Future<void> setMinimizeOnExit(bool value) async {
+    try {
+      await methodChannel.invokeMethod<void>('setMinimizeOnExit', value);
+    } catch (error) {
+      commonPrint.log(
+        'Failed to sync minimize on exit: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+    }
+  }
 
   Future<List<Package>> getPackages() async {
     final packagesString = await methodChannel.invokeMethod<String>(

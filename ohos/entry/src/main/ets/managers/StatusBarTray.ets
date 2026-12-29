@@ -30,6 +30,9 @@ function trayIcon(size: number, color: number): image.PixelMap {
 }
 
 export default class StatusBarTray {
+  // The system owns one icon per app. Finish any stale registration before adding its replacement.
+  private static registrations: Promise<void> = Promise.resolve()
+  private restoreFailed: boolean = false
   private context: common.UIAbilityContext
   private mainWindow: window.Window
   private minimizeOnExit: () => boolean
@@ -42,7 +45,15 @@ export default class StatusBarTray {
     this.minimizeOnExit = minimizeOnExit
   }
 
-  async attach(): Promise<void> {
+  attach(): void {
+    StatusBarTray.registrations = StatusBarTray.registrations.then(() => this.register()).catch((err: Error) => {
+      console.warn(`Cannot attach status bar tray: ${err}`)
+      this.dispose()
+    })
+  }
+
+  private async register(): Promise<void> {
+    if (this.disposed) return
     let white: image.PixelMap | undefined
     let black: image.PixelMap | undefined
     try {
@@ -71,9 +82,6 @@ export default class StatusBarTray {
         statusBarManager.on('statusBarIconClick', this.show)
         this.mainWindow.on('windowWillClose', this.onClose)
       }
-    } catch (err) {
-      console.warn(`Cannot attach status bar tray: ${err}`)
-      this.dispose()
     } finally {
       white?.release()
       black?.release()
@@ -82,9 +90,17 @@ export default class StatusBarTray {
 
   show = (): void => {
     if (!this.registered) return
-    this.context.showAbility().catch((err: Error) => {
-      console.warn(`Cannot restore FlClash: ${err.message}`)
-    })
+    this.restore()
+  }
+
+  private async restore(): Promise<void> {
+    try {
+      await this.context.showAbility()
+      this.restoreFailed = false
+    } catch (err) {
+      this.restoreFailed = true
+      console.warn(`Cannot restore FlClash: ${err}`)
+    }
   }
 
   private onClose = async (): Promise<boolean> => {
@@ -92,7 +108,7 @@ export default class StatusBarTray {
   }
 
   private async hide(): Promise<boolean> {
-    if (!this.registered) return false
+    if (!this.registered || this.restoreFailed) return false
     try {
       await this.context.hideAbility()
       return true
@@ -125,6 +141,10 @@ export default class StatusBarTray {
     if (canIUse('SystemCapability.PCService.StatusBarManager')) {
       try {
         statusBarManager.off('statusBarIconClick', this.show)
+      } catch (err) {
+        console.warn(`Cannot unsubscribe from tray clicks: ${err}`)
+      }
+      try {
         statusBarManager.removeFromStatusBar(this.context)
       } catch (err) {
         console.warn(`Cannot remove status bar tray: ${err}`)

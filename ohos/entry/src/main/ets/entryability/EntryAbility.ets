@@ -98,6 +98,7 @@ export class ResultStub extends rpc.RemoteObject {
 export default class EntryAbility extends FlutterAbility {
   minimizeOnExit: boolean = false
   private tray: StatusBarTray | undefined
+  private trayStage: window.WindowStage | undefined
   private sender: ChunkedSender = new ChunkedSender()
   private notificationManager: NotificationManager | undefined
   private connecting: Promise<Connection> | undefined
@@ -156,6 +157,9 @@ export default class EntryAbility extends FlutterAbility {
   onWindowStageCreate(stage: window.WindowStage): void {
     super.onWindowStageCreate(stage)
     if (deviceInfo.deviceType === '2in1') {
+      this.tray?.dispose()
+      this.tray = undefined
+      this.trayStage = stage
       try {
         this.tray = new StatusBarTray(this.context, stage.getMainWindowSync(), () => this.minimizeOnExit)
         this.tray.attach()
@@ -168,6 +172,7 @@ export default class EntryAbility extends FlutterAbility {
   onWindowStageDestroy(): void {
     this.tray?.dispose()
     this.tray = undefined
+    this.trayStage = undefined
     super.onWindowStageDestroy()
   }
 
@@ -280,13 +285,22 @@ export default class EntryAbility extends FlutterAbility {
     return this.connecting.then((connection: Connection) => connection.remote)
   }
 
-  handleMoveTaskToBack(result: MethodResult): Promise<void> {
-    if (this.tray) {
-      return this.tray.moveToBack().then((ok: boolean) => result.success(ok))
+  async handleMoveTaskToBack(result: MethodResult): Promise<void> {
+    let ok = false
+    try {
+      if (deviceInfo.deviceType !== '2in1') {
+        await this.context.moveAbilityToBackground()
+        ok = true
+      } else if (this.tray) {
+        ok = await this.tray.moveToBack()
+      } else if (this.trayStage) {
+        await this.trayStage.getMainWindowSync().minimize()
+        ok = true
+      }
+    } catch (err) {
+      console.warn(`Cannot background FlClash: ${err}`)
     }
-    return this.context.moveAbilityToBackground().finally(() => {
-      result.success(true)
-    })
+    result.success(ok)
   }
 
   handleGetPackages(result: MethodResult): Promise<void> {
