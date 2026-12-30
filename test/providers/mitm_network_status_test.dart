@@ -3,7 +3,9 @@ import 'package:fl_clash/common/mitm_network.dart';
 import 'package:fl_clash/common/recipe.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,42 @@ import 'package:riverpod/riverpod.dart';
 import '../helpers/module_reads.dart';
 
 void main() {
+  testWidgets('VPN startup defers module reads until the core connects', (
+    tester,
+  ) async {
+    var reads = 0;
+    final container = ProviderContainer(
+      overrides: [
+        mitmModulesProvider.overrideWithBuild(
+          (_, _) => Stream.value([
+            MitmModule(id: 7, name: 'M', lastUpdateTime: DateTime(2026)),
+          ]),
+        ),
+        mitmModuleContentProvider(7).overrideWithBuild((ref, _) async {
+          reads++;
+          return moduleDetails('', moduleRead());
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final status = container.read(coreStatusProvider.notifier);
+    status.value = CoreStatus.connecting;
+    container.read(patchClashConfigProvider.notifier).value =
+        const PatchClashConfig(mitm: Mitm(enable: true));
+    final modules = container.listen(enabledMitmModulesProvider, (_, _) {});
+    addTearDown(modules.close);
+    expect(await container.read(enabledMitmModulesProvider.future), isEmpty);
+    expect(reads, 0);
+
+    status.value = CoreStatus.connected;
+    await tester.pump();
+    expect(
+      await container.read(enabledMitmModulesProvider.future),
+      hasLength(1),
+    );
+    expect(reads, 1);
+  });
+
   const overrides = ProfileOverrides(
     dns: Dns(nameserverPolicy: {'a.test': '8.8.8.8'}),
     dnsOverrideKeys: {

@@ -2264,42 +2264,6 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('VPN startup defers module reads until the core connects', (
-    tester,
-  ) async {
-    var reads = 0;
-    final container = ProviderContainer(
-      overrides: [
-        mitmModulesProvider.overrideWithBuild(
-          (_, _) => Stream.value([
-            MitmModule(id: 7, name: 'M', lastUpdateTime: DateTime(2026)),
-          ]),
-        ),
-        mitmModuleContentProvider(7).overrideWithBuild((ref, _) async {
-          reads++;
-          return moduleDetails('', moduleRead());
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
-    final status = container.read(coreStatusProvider.notifier);
-    status.value = CoreStatus.connecting;
-    container.read(patchClashConfigProvider.notifier).value =
-        const PatchClashConfig(mitm: Mitm(enable: true));
-    final modules = container.listen(enabledMitmModulesProvider, (_, _) {});
-    addTearDown(modules.close);
-    expect(await container.read(enabledMitmModulesProvider.future), isEmpty);
-    expect(reads, 0);
-
-    status.value = CoreStatus.connected;
-    await tester.pump();
-    expect(
-      await container.read(enabledMitmModulesProvider.future),
-      hasLength(1),
-    );
-    expect(reads, 1);
-  });
-
   for (final asks in [false, true]) {
     testWidgets('a module read after a failure re-applies unless it now asks '
         'for consent, asks: $asks', (tester) async {

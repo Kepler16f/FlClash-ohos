@@ -1,4 +1,4 @@
-import 'package:fl_clash/pages/home.dart';
+import 'package:fl_clash/pages/ohos_scroll_glass.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
