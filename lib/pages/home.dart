@@ -404,8 +404,16 @@ class _NavigationPageState extends ConsumerState<_NavigationPage> {
     final item = widget.item;
     // The global key lives here, not on the view: the same view also opens as
     // a pushed page, which may overlap a pop of itself.
+    final lightenScroll =
+        system.isOhos &&
+        (item.label == PageLabel.dashboard || item.label == PageLabel.proxies);
     final scopedView = PageFocusScope(
-      child: KeyedSubtree(key: GlobalObjectKey(item.label), child: widget.view),
+      child: KeyedSubtree(
+        key: GlobalObjectKey(item.label),
+        child: lightenScroll
+            ? OhosScrollGlass(child: widget.view)
+            : widget.view,
+      ),
     );
     final keptView = KeepScope(
       key: ValueKey(item.label),
@@ -437,6 +445,44 @@ class _NavigationPageState extends ConsumerState<_NavigationPage> {
         );
       },
       child: keptView,
+    );
+  }
+}
+
+class OhosScrollGlass extends StatefulWidget {
+  const OhosScrollGlass({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<OhosScrollGlass> createState() => _OhosScrollGlassState();
+}
+
+class _OhosScrollGlassState extends State<OhosScrollGlass> {
+  bool _moving = false;
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification &&
+        notification.scrollDelta != 0 &&
+        !_moving) {
+      setState(() => _moving = true);
+    } else if (notification is ScrollEndNotification && _moving) {
+      setState(() => _moving = false);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = LiquidGlassScope.of(context);
+    return NotificationListener<ScrollNotification>(
+      onNotification: enabled || _moving ? _onScroll : null,
+      child: LiquidGlassScope(
+        enabled: enabled && !_moving,
+        quality: LiquidGlassScope.qualityOf(context),
+        child: widget.child,
+      ),
     );
   }
 }
