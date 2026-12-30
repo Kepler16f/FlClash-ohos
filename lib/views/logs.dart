@@ -731,6 +731,11 @@ class _LogDetailView extends StatelessWidget {
               ),
           ],
         ),
+        if (payload.refusedCertificateHost case final host?)
+          MitmHostSection(
+            metadata: Metadata(network: 'tcp', host: host, mitmRefused: true),
+            excludeOnly: true,
+          ),
         if (route != null)
           generateSection(
             title: appLocalizations.connections,

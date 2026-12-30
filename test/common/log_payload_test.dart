@@ -3,6 +3,26 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('LogPayload.parse', () {
+    test('certificate refusals identify only a single literal host', () {
+      String line(String host) =>
+          '[MITM] 198.18.0.1:59442 refused the certificate for $host: '
+          'install the CA, or exclude the host if the app pins its certificate';
+
+      final valid = line('API.weibo.cn');
+      expect(LogPayload.parse(valid).refusedCertificateHost, 'api.weibo.cn');
+      for (final invalid in [
+        valid.replaceFirst('[MITM]', '[APP]'),
+        line('*.weibo.cn'),
+        line('-weibo.cn'),
+        line('a..test'),
+        line('a.test,b.test'),
+        line('a.test\nb.test'),
+        line('a.test:443'),
+      ]) {
+        expect(LogPayload.parse(invalid).refusedCertificateHost, isNull);
+      }
+    });
+
     test('keeps an untagged line as its message', () {
       final payload = LogPayload.parse('Start initial configuration');
 

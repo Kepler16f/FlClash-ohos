@@ -206,6 +206,42 @@ void main() {
     expect(row.top - header.bottom, closeTo(2, 1));
   });
 
+  testWidgets('a certificate refusal offers an explicit host exclusion', (
+    tester,
+  ) async {
+    const phone = Size(390, 844);
+    await pumpLogsView(tester, size: phone, viewSize: phone);
+    container.read(patchClashConfigProvider.notifier).value =
+        const PatchClashConfig(mitm: Mitm(enable: true));
+    const message =
+        '198.18.0.1:59442 refused the certificate for api.weibo.cn: '
+        'install the CA, or exclude the host if the app pins its certificate';
+    container
+        .read(logsProvider.notifier)
+        .add(
+          const Log(
+            logLevel: LogLevel.warning,
+            payload: '[MITM] $message',
+            dateTime: '2024-01-01 12:01:00',
+          ),
+        );
+    await tester.pump(const Duration(milliseconds: 301));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(message));
+    await tester.pumpAndSettle();
+    expect(find.text('Exclude from decryption'), findsOneWidget);
+    expect(container.read(patchClashConfigProvider).mitm.hostname, isEmpty);
+
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update(
+          (state) =>
+              state.copyWith(mitm: state.mitm.excludingHost('api.weibo.cn')),
+        );
+    await tester.pumpAndSettle();
+    expect(find.text('Exclude from decryption'), findsNothing);
+  });
+
   testWidgets('the menu sets the Core log level', (tester) async {
     await pumpLogsView(tester, size: const Size(390, 844));
 

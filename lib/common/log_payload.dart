@@ -5,6 +5,12 @@ const _endpoint = r'((?:\[[^\]]+\]|[^\s\[\]()]+):\d+|concord)(?:\((.*)\))?';
 
 final _tagPattern = RegExp(r'^\[([^\]]+)\] (.+)$', dotAll: true);
 
+final _refusedCertificate = RegExp(
+  r'^\S+ refused the certificate for ([a-zA-Z0-9.-]{1,253}): '
+  r'install the CA, or exclude the host if the app pins its certificate$',
+);
+final _hostLabel = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+
 final _routePattern = RegExp(
   '^$_endpoint --> (\\S+) '
   "(?:(?:match (.+?)|(doesn't match any rule)) )?using (.+)\$",
@@ -39,6 +45,15 @@ class LogPayload {
   final LogRoute? route;
 
   const LogPayload({this.tag = '', required this.message, this.route});
+
+  String? get refusedCertificateHost {
+    if (tag != 'MITM') return null;
+    final host = _refusedCertificate.firstMatch(message)?[1]?.toLowerCase();
+    if (host == null || !host.split('.').every(_hostLabel.hasMatch)) {
+      return null;
+    }
+    return host;
+  }
 
   factory LogPayload.parse(String payload) {
     final tagged = _tagPattern.firstMatch(payload);

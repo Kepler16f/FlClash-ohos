@@ -57,17 +57,25 @@ Future<void> applyMitmHostChange(WidgetRef ref, MitmHostChange change) async {
 class MitmHostSection extends ConsumerWidget {
   final Metadata metadata;
   final bool last;
+  final bool excludeOnly;
 
-  const MitmHostSection({super.key, required this.metadata, this.last = false});
+  const MitmHostSection({
+    super.key,
+    required this.metadata,
+    this.last = false,
+    this.excludeOnly = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final change = mitmHostChangeOf(
-      appLocalizations,
-      metadata,
-      ref.watch(patchClashConfigProvider.select((state) => state.mitm)),
+    final mitm = ref.watch(
+      patchClashConfigProvider.select((state) => state.mitm),
     );
+    if (excludeOnly && mitm.hostname.contains('-${metadata.host}')) {
+      return const SizedBox.shrink();
+    }
+    final change = mitmHostChangeOf(appLocalizations, metadata, mitm);
     if (change == null) {
       return const SizedBox.shrink();
     }

@@ -504,6 +504,12 @@ enabledMitmModules(Ref ref) async {
   )) {
     return const [];
   }
+  // VPN options are needed before engine.init. Waiting here would block startup.
+  if (ref.watch(
+    coreStatusProvider.select((status) => status == CoreStatus.connecting),
+  )) {
+    return const [];
+  }
   final modules = await ref.watch(mitmModulesProvider.future);
   final read = <({MitmModule module, MitmModuleDetails details})>[];
   for (final module in modules.where((module) => module.enabled)) {
