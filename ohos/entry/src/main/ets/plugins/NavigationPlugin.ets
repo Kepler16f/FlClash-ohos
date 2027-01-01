@@ -7,11 +7,18 @@ import {
   MethodResult,
 } from '@ohos/flutter_ohos'
 import { deviceInfo } from '@kit.BasicServicesKit'
+import { common, ConfigurationConstant } from '@kit.AbilityKit'
 import { hdsMaterial } from '@kit.UIDesignKit'
 import { NATIVE_NAV_STATE_KEY, nativeNavBridge } from '../models/NativeNav'
 
 export default class NavigationPlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | undefined
+  private context: common.UIAbilityContext | undefined
+  private lastColorMode: string = ''
+
+  constructor(context?: common.UIAbilityContext) {
+    this.context = context
+  }
 
   getUniqueClassName(): string {
     return 'NavigationPlugin'
@@ -66,6 +73,24 @@ export default class NavigationPlugin implements FlutterPlugin, MethodCallHandle
           ? call.args
           : (call.args != null ? JSON.stringify(call.args) : '')
         AppStorage.setOrCreate(NATIVE_NAV_STATE_KEY, raw)
+        result.success(true)
+        break
+      }
+      case 'setColorMode': {
+        const mode = typeof call.args === 'string' ? call.args : 'system'
+        if (mode !== this.lastColorMode && this.context != null) {
+          this.lastColorMode = mode
+          const colorMode = mode === 'dark'
+            ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+            : mode === 'light'
+              ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+              : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+          try {
+            this.context.getApplicationContext().setColorMode(colorMode)
+          } catch (err) {
+            console.warn(`setColorMode failed: ${JSON.stringify(err)}`)
+          }
+        }
         result.success(true)
         break
       }

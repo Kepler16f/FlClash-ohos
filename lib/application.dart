@@ -153,6 +153,19 @@ class ApplicationState extends ConsumerState<Application> {
         final themeProps = ref.watch(themeSettingProvider);
         final ohosVisual = ref.watch(ohosVisualSettingProvider);
         final textScale = themeProps.textScale;
+        if (system.isOhos) {
+          // Keep the native color mode in sync with the in-app theme so the
+          // HDS immersive bottom bar material follows the app theme.
+          unawaited(
+            nativeNavigation.setColorMode(
+              switch (themeProps.themeMode) {
+                ThemeMode.system => 'system',
+                ThemeMode.light => 'light',
+                ThemeMode.dark => 'dark',
+              },
+            ),
+          );
+        }
         final prismApp = PrismApp(
           debugShowCheckedModeBanner: false,
           navigatorKey: globalState.navigatorKey,

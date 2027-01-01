@@ -90,10 +90,12 @@ export struct NativeBottomBar {
     if (this.navState.glassMode === 'none') {
       return hdsMaterial.MaterialType.NONE
     }
-    if ((this.navState.glassMode === 'ultra' || this.navState.immersiveControls) &&
-      this.supportsHdsImmersive) {
+    if (this.navState.glassMode === 'ultra' && this.supportsHdsImmersive) {
       return hdsMaterial.MaterialType.IMMERSIVE
     }
+    // Standard tier: system-adaptive material, mirroring the official HDS
+    // floating bar recipe. The immersive material carries a dark-mode scrim
+    // by design and is reserved for the ultra tier.
     return hdsMaterial.MaterialType.ADAPTIVE
   }
 
@@ -103,6 +105,12 @@ export struct NativeBottomBar {
     }
     if (this.navState.glassMode === 'ultra' && this.supportsHdsImmersive) {
       return hdsMaterial.MaterialLevel.EXQUISITE
+    }
+    // Pin the standard tier to the gentle level instead of ADAPTIVE, which
+    // lets the system escalate to the heaviest material on capable devices
+    // and makes the bottom scrim look as strong as the ultra tier.
+    if (this.navState.glassMode === 'standard' && this.supportsHdsImmersive) {
+      return hdsMaterial.MaterialLevel.GENTLE
     }
     return hdsMaterial.MaterialLevel.ADAPTIVE
   }
@@ -256,6 +264,11 @@ export struct NativeBottomBar {
     )
     .barFloatingStyle({
       barBottomMargin: this.floatingBottomMargin(),
+      // The floating bar paints a default bottom gradient mask that follows
+      // the color mode — white in light, black in dark — which reads as a
+      // band across the bottom edge regardless of the material tier. The
+      // official HDS recipe disables it entirely.
+      gradientMask: { maskColor: 'rgba(0, 0, 0, 0.0)' },
       systemMaterialEffect: {
         materialType: this.resolveMaterialType(),
         materialLevel: this.resolveMaterialLevel(),
@@ -361,7 +374,11 @@ export struct NativeBottomBar {
   build() {
     if (this.navState.visible && this.navState.items.length > 0) {
       Column() {
-        if (deviceInfo.sdkApiVersion >= 23) {
+        if (this.navState.floating && this.navState.glassMode === 'none') {
+          // Solid tier: render the standalone capsule instead of HdsTabs,
+          // whose solid full-width bar background would paint a band.
+          this.buildFallbackBar()
+        } else if (deviceInfo.sdkApiVersion >= 23) {
           if (this.navState.floating) {
             this.buildHdsFloatingTabs()
           } else {

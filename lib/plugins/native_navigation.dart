@@ -81,6 +81,8 @@ class NativeNavState {
 abstract interface class NativeNavigationHost {
   Future<void> syncState(String payload);
 
+  Future<void> setColorMode(String mode);
+
   Future<NativeNavigationCapabilities> getCapabilities();
 
   void setHandler({
@@ -102,6 +104,11 @@ class _MethodChannelNativeNavigationHost implements NativeNavigationHost {
   @override
   Future<void> syncState(String payload) async {
     await _channel.invokeMethod<bool>('syncState', payload);
+  }
+
+  @override
+  Future<void> setColorMode(String mode) async {
+    await _channel.invokeMethod<bool>('setColorMode', mode);
   }
 
   @override
@@ -257,6 +264,24 @@ class NativeNavigation {
       _lastPayload = null;
     } on MissingPluginException {
       _lastPayload = null;
+    }
+  }
+
+  /// Syncs the effective color mode of the Flutter app to the native layer so
+  /// system-rendered surfaces (e.g. the HDS immersive bottom bar material)
+  /// follow the in-app theme instead of the system color mode.
+  /// [mode] is one of 'system', 'light', 'dark'.
+  Future<void> setColorMode(String mode) async {
+    final host = _host;
+    if (host == null) {
+      return;
+    }
+    try {
+      await host.setColorMode(mode);
+    } on PlatformException {
+      // Ignored: older native builds may not implement this method.
+    } on MissingPluginException {
+      // Ignored.
     }
   }
 
