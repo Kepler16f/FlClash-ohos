@@ -29,6 +29,9 @@ class _FakeNativeNavigationHost implements NativeNavigationHost {
   }
 
   @override
+  Future<void> setColorMode(String mode) async {}
+
+  @override
   Future<NativeNavigationCapabilities> getCapabilities() async =>
       const NativeNavigationCapabilities(
         sdkApiVersion: 23,

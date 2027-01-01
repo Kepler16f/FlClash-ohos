@@ -121,7 +121,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new ServicePlugin(this))
     flutterEngine.getPlugins()?.add(new WifiSsidPlugin())
     flutterEngine.getPlugins()?.add(this.linkPlugin)
-    flutterEngine.getPlugins()?.add(new NavigationPlugin())
+    flutterEngine.getPlugins()?.add(new NavigationPlugin(this.context))
     GeneratedPluginRegistrant.registerWith(flutterEngine)
   }
 

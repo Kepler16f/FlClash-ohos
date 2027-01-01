@@ -815,4 +815,7 @@ class _StubNativeNavigationHost implements NativeNavigationHost {
 
   @override
   Future<void> syncState(String payload) async {}
+
+  @override
+  Future<void> setColorMode(String mode) async {}
 }
